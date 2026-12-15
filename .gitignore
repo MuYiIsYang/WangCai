@@ -15,6 +15,9 @@
 *.ap_
 /app/debug/
 /app/release/
+*.jks
+*.keystore
+keystore.properties
 
 # Logs
 *.log

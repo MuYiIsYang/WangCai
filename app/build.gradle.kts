@@ -1,8 +1,16 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.kotlin.serialization)
+}
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.inputStream().use { keystoreProperties.load(it) }
 }
 
 android {
@@ -22,10 +30,19 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = file("E:/0_MUYI/as_key/muyi(muyimuyi)")
-            storePassword = "muyimuyi"
-            keyAlias = "key0"
-            keyPassword = "muyimuyi"
+            val storeFilePath = keystoreProperties.getProperty("storeFile")
+                ?: System.getenv("ANDROID_STORE_FILE")
+            val storePasswordValue = keystoreProperties.getProperty("storePassword")
+                ?: System.getenv("ANDROID_STORE_PASSWORD")
+            val keyAliasValue = keystoreProperties.getProperty("keyAlias")
+                ?: System.getenv("ANDROID_KEY_ALIAS")
+            val keyPasswordValue = keystoreProperties.getProperty("keyPassword")
+                ?: System.getenv("ANDROID_KEY_PASSWORD")
+
+            storeFilePath?.let { storeFile = rootProject.file(it) }
+            storePasswordValue?.let { storePassword = it }
+            keyAliasValue?.let { keyAlias = it }
+            keyPasswordValue?.let { keyPassword = it }
         }
     }
 
