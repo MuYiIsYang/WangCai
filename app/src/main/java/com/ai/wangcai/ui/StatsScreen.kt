@@ -272,13 +272,63 @@ fun StatsScreen(viewModel: PetViewModel) {
         }
     }
 
+    var checkinTarget by remember { mutableStateOf<FloatingInputMode?>(null) }
+
     fun LazyListScope.mainStatsContent() {
-        item {
+        item(key = "water_stat") {
+            ConsumptionStatCard(
+                title = "饮水消耗",
+                unit = "ml",
+                logs = waterLogs.filter { it.type == ConsumptionType.EAT },
+                gradTop = WangCaiTheme.WaterBlue,
+                gradBottom = Color(0xFF8EC7F0),
+                accentTextColor = WangCaiTheme.WaterBlue
+            )
+        }
+
+        item(key = "food_stat") {
+            ConsumptionStatCard(
+                title = "吃粮消耗",
+                unit = "g",
+                logs = foodLogs.filter { it.type == ConsumptionType.EAT },
+                gradTop = WangCaiTheme.FoodAmber,
+                gradBottom = Color(0xFFF2BA7E),
+                accentTextColor = WangCaiTheme.FoodAmber
+            )
+        }
+
+        item(key = "toilet_stat") {
+            ToiletStatCard(excretionLogs = excretionLogs)
+        }
+
+        item(key = "med_snack_stat") {
+            MedSnackCycleCard(
+                medications = medications,
+                medicationLogs = medicationLogs,
+                snacks = snacks,
+                snackLogs = snackLogs,
+                onCheckinMed = { med ->
+                    checkinTarget = FloatingInputMode.Medication(med)
+                },
+                onCheckinSnack = { snack ->
+                    checkinTarget = FloatingInputMode.Snack(snack)
+                }
+            )
+        }
+
+        item(key = "weight_deworm_stat") {
+            WeightDewormOverviewCard(
+                weightLogs = weightLogsState,
+                dewormingLogs = dewormingLogs
+            )
+        }
+
+        item(key = "db_inspect_buttons") {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = {
                         if (!viewModel.supabaseConfig.value.isValid) {
-                            viewModel.triggerConfigCheck() 
+                            viewModel.triggerConfigCheck()
                         } else {
                             scope.launch {
                                 dialogTitle = "云端数据"
@@ -288,8 +338,8 @@ fun StatsScreen(viewModel: PetViewModel) {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepGreen)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = WangCaiTheme.SagePrimary)
                 ) {
                     Text("查看云端表", color = Color.White, fontSize = 12.sp)
                 }
@@ -302,61 +352,19 @@ fun StatsScreen(viewModel: PetViewModel) {
                         }
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(8.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = DeepGreen)
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = WangCaiTheme.SagePrimary)
                 ) {
                     Text("查看本地表", color = Color.White, fontSize = 12.sp)
                 }
             }
         }
 
-        item { LastExcretionInfo(excretionLogs) }
-
-        item {
-            FoldingStatCard("体重波动 (kg)", R.drawable.ic_weight, weightLogsState, "weight", ChartBarColor)
-        }
-
-        item {
-            FoldingStatCard("饮食消耗 (g)", R.drawable.ic_food, foodLogs.filter { it.type == ConsumptionType.EAT }, "consumption", FoodColor)
-        }
-
-        item {
-            FoldingStatCard("饮水消耗 (ml)", R.drawable.ic_water, waterLogs.filter { it.type == ConsumptionType.EAT }, "consumption", WaterColor)
-        }
-
-        item {
-            FoldingStatCard("排便次数", R.drawable.ic_poop, excretionLogs.filter { it.type == ExcretionType.POOP }, "excretion", PoopColor.copy(alpha = 0.6f))
-        }
-
-        item {
-            FoldingStatCard("排尿次数", R.drawable.ic_pee, excretionLogs.filter { it.type == ExcretionType.PEE }, "excretion", PeeColor.copy(alpha = 0.6f))
-        }
-
-        medications.forEach { med ->
-            item(key = "med_${med.id}") {
-                // 关键修复：支持 ID 和名称双重匹配，处理老数据导入后的 ID 映射问题
-                val medLogs = medicationLogs.filter { it.medicationId == med.id || (it.medicationName == med.name && it.medicationName.isNotBlank()) }
-                FoldingStatCard("用药: ${med.name} (${med.unit})", R.drawable.ic_medicine, medLogs, "medication", MediumGreen)
-            }
-        }
-
-        snacks.forEach { snack ->
-            item(key = "snack_${snack.id}") {
-                // 关键修复：支持 ID 和名称双重匹配
-                val sLogs = snackLogs.filter { it.snackId == snack.id || (it.snackName == snack.name && it.snackName.isNotBlank()) }
-                FoldingStatCard("零食: ${snack.name} (${snack.unit})", R.drawable.ic_snack, sLogs, "snack", DeepGreen)
-            }
-        }
-
-        item {
-            LastDewormingInfo(dewormingLogs)
-        }
-
-        item {
+        item(key = "activity_logs") {
             ActivityLogSection(activityLogs)
         }
 
-        item {
+        item(key = "sync_logs") {
             SyncLogSection(
                 logs = syncLogs,
                 pendingCount = pendingCount,
@@ -365,97 +373,121 @@ fun StatsScreen(viewModel: PetViewModel) {
                 onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
             )
         }
-        
+
         item { Spacer(modifier = Modifier.height(40.dp)) }
     }
 
-    if (isLandscape) {
-        Row(modifier = Modifier.fillMaxSize().background(Color.White)) {
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item { LastExcretionInfo(excretionLogs) }
-                item { FoldingStatCard("体重波动 (kg)", R.drawable.ic_weight, weightLogsState, "weight", ChartBarColor) }
-                item { FoldingStatCard("饮食消耗 (g)", R.drawable.ic_food, foodLogs.filter { it.type == ConsumptionType.EAT }, "consumption", FoodColor) }
-                item { FoldingStatCard("饮水消耗 (ml)", R.drawable.ic_water, waterLogs.filter { it.type == ConsumptionType.EAT }, "consumption", WaterColor) }
-                item { FoldingStatCard("排便次数", R.drawable.ic_poop, excretionLogs.filter { it.type == ExcretionType.POOP }, "excretion", PoopColor.copy(alpha = 0.6f)) }
-                item { FoldingStatCard("排尿次数", R.drawable.ic_pee, excretionLogs.filter { it.type == ExcretionType.PEE }, "excretion", PeeColor.copy(alpha = 0.6f)) }
-                item { LastDewormingInfo(dewormingLogs) }
-                item { ActivityLogSection(activityLogs) }
-                item {
-                    SyncLogSection(
-                        logs = syncLogs,
-                        pendingCount = pendingCount,
-                        onClearLogs = { viewModel.clearSyncLogs() },
-                        onClearPendingTasks = { viewModel.clearPendingTasks() },
-                        onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
-                    )
+    Box(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp)) {
+        if (isLandscape) {
+            Row(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp)) {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        ConsumptionStatCard(
+                            title = "饮水消耗",
+                            unit = "ml",
+                            logs = waterLogs.filter { it.type == ConsumptionType.EAT },
+                            gradTop = WangCaiTheme.WaterBlue,
+                            gradBottom = Color(0xFF8EC7F0),
+                            accentTextColor = WangCaiTheme.WaterBlue
+                        )
+                    }
+                    item {
+                        ConsumptionStatCard(
+                            title = "吃粮消耗",
+                            unit = "g",
+                            logs = foodLogs.filter { it.type == ConsumptionType.EAT },
+                            gradTop = WangCaiTheme.FoodAmber,
+                            gradBottom = Color(0xFFF2BA7E),
+                            accentTextColor = WangCaiTheme.FoodAmber
+                        )
+                    }
+                    item { ToiletStatCard(excretionLogs = excretionLogs) }
+                    item { WeightDewormOverviewCard(weightLogs = weightLogsState, dewormingLogs = dewormingLogs) }
                 }
-            }
-            LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = {
-                                if (!viewModel.supabaseConfig.value.isValid) {
-                                    viewModel.triggerConfigCheck()
-                                } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    contentPadding = PaddingValues(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item {
+                        MedSnackCycleCard(
+                            medications = medications,
+                            medicationLogs = medicationLogs,
+                            snacks = snacks,
+                            snackLogs = snackLogs,
+                            onCheckinMed = { med -> checkinTarget = FloatingInputMode.Medication(med) },
+                            onCheckinSnack = { snack -> checkinTarget = FloatingInputMode.Snack(snack) }
+                        )
+                    }
+                    item {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = {
+                                    if (!viewModel.supabaseConfig.value.isValid) {
+                                        viewModel.triggerConfigCheck()
+                                    } else {
+                                        scope.launch {
+                                            dialogTitle = "云端数据"
+                                            tableDataList = viewModel.getCloudTablesWithLatestRow()
+                                            showTableDialog = true
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = WangCaiTheme.SagePrimary)
+                            ) {
+                                Text("查看云端表", color = Color.White, fontSize = 11.sp)
+                            }
+                            Button(
+                                onClick = {
                                     scope.launch {
-                                        dialogTitle = "云端数据"
-                                        tableDataList = viewModel.getCloudTablesWithLatestRow()
+                                        dialogTitle = "本地数据"
+                                        tableDataList = viewModel.getLocalTablesWithLatestRow()
                                         showTableDialog = true
                                     }
-                                }
-                            }, 
-                            modifier = Modifier.weight(1f), 
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = DeepGreen)
-                        ) {
-                            Text("查看云端表", color = Color.White, fontSize = 11.sp)
-                        }
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    dialogTitle = "本地数据"
-                                    tableDataList = viewModel.getLocalTablesWithLatestRow()
-                                    showTableDialog = true
-                                }
-                            }, 
-                            modifier = Modifier.weight(1f), 
-                            shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = DeepGreen)
-                        ) {
-                            Text("查看本地表", color = Color.White, fontSize = 11.sp)
+                                },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = WangCaiTheme.SagePrimary)
+                            ) {
+                                Text("查看本地表", color = Color.White, fontSize = 11.sp)
+                            }
                         }
                     }
-                }
-                snacks.forEach { snack ->
-                    item(key = "snack_${snack.id}") {
-                        val sLogs = snackLogs.filter { it.snackId == snack.id || (it.snackName == snack.name && it.snackName.isNotBlank()) }
-                        FoldingStatCard("零食: ${snack.name}", R.drawable.ic_snack, sLogs, "snack", DeepGreen)
-                    }
-                }
-                medications.forEach { med ->
-                    item(key = "med_${med.id}") {
-                        val medLogs = medicationLogs.filter { it.medicationId == med.id || (it.medicationName == med.name && it.medicationName.isNotBlank()) }
-                        FoldingStatCard("用药: ${med.name}", R.drawable.ic_medicine, medLogs, "medication", MediumGreen)
+                    item { ActivityLogSection(activityLogs) }
+                    item {
+                        SyncLogSection(
+                            logs = syncLogs,
+                            pendingCount = pendingCount,
+                            onClearLogs = { viewModel.clearSyncLogs() },
+                            onClearPendingTasks = { viewModel.clearPendingTasks() },
+                            onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
+                        )
                     }
                 }
             }
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp),
+                contentPadding = PaddingValues(14.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                mainStatsContent()
+            }
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().background(Color.White),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            mainStatsContent()
+
+        checkinTarget?.let { mode ->
+            FloatingInputOverlay(
+                mode = mode,
+                viewModel = viewModel,
+                initialDate = Calendar.getInstance(),
+                onDismiss = { checkinTarget = null }
+            )
         }
     }
 }

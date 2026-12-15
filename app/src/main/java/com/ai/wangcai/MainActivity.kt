@@ -80,9 +80,9 @@ class MainActivity : ComponentActivity() {
             )
         )
 
-        val colorDeep = Color(0xFF659287)
-        val colorLight = Color(0xFFB1D3B9)
-        val colorBackground = Color.White 
+        val colorDeep = com.ai.wangcai.ui.WangCaiTheme.SagePrimary
+        val colorLight = com.ai.wangcai.ui.WangCaiTheme.SageSoft
+        val colorBackground = com.ai.wangcai.ui.WangCaiTheme.BgApp
 
         setContent {
             MaterialTheme {
@@ -125,7 +125,7 @@ class MainActivity : ComponentActivity() {
                     contentColor = Color.Black,
                     bottomBar = {
                         if (!isLandscape && !showSupabaseManager) {
-                            NavigationBar(containerColor = Color.White) {
+                            NavigationBar(containerColor = com.ai.wangcai.ui.WangCaiTheme.CardWhite) {
                                 NavigationBarItem(
                                     selected = currentTab == 0,
                                     onClick = { 
@@ -137,7 +137,9 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = colorDeep,
                                         selectedTextColor = colorDeep,
-                                        indicatorColor = colorLight.copy(alpha = 0.3f)
+                                        unselectedIconColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
+                                        unselectedTextColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
+                                        indicatorColor = colorLight
                                     )
                                 )
                                 NavigationBarItem(
@@ -148,7 +150,9 @@ class MainActivity : ComponentActivity() {
                                     colors = NavigationBarItemDefaults.colors(
                                         selectedIconColor = colorDeep,
                                         selectedTextColor = colorDeep,
-                                        indicatorColor = colorLight.copy(alpha = 0.3f)
+                                        unselectedIconColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
+                                        unselectedTextColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
+                                        indicatorColor = colorLight
                                     )
                                 )
                             }

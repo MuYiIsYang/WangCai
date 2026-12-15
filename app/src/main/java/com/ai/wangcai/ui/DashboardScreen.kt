@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -53,17 +54,17 @@ import java.util.*
 import androidx.core.content.edit
 import kotlin.time.Duration.Companion.milliseconds
 
-// User Palette
-val DeepGreen = Color(0xFF659287)
-val MediumGreen = Color(0xFF88BDA4)
-val BgGreen = Color(0xFFE6F2DD)
+// User Palette (mapped to WangCaiTheme)
+val DeepGreen = WangCaiTheme.SagePrimary
+val MediumGreen = WangCaiTheme.SageDark
+val BgGreen = WangCaiTheme.SageSoft
 
-// Requested Colors
-val FoodColor = Color(0xFFFF9A86)
-val WaterColor = Color(0xFF3368A0)
-val PoopColor = Color(0xFF0B0909)
-val PeeColor = Color(0xFF30AFFF)
-val ChartBarColor = Color(0xFFFFFCE1)
+// Requested Colors (mapped to WangCaiTheme)
+val FoodColor = WangCaiTheme.FoodAmber
+val WaterColor = WangCaiTheme.WaterBlue
+val PoopColor = WangCaiTheme.PoopBrown
+val PeeColor = WangCaiTheme.PeeBlue
+val ChartBarColor = WangCaiTheme.SurfaceSubtle
 
 @Composable
 fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) {
@@ -77,6 +78,7 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
     // 如果需要点击底部菜单重置，已由 MainActivity 的 dashboardKey 处理
     
     var showFabMenu by rememberSaveable { mutableStateOf(false) }
+    var activeFloatingInputMode by remember { mutableStateOf<FloatingInputMode?>(null) }
     
     // 新增: 记录主布局相对于窗口的偏移，用于校正 Popup 位置
     var layoutOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
@@ -173,19 +175,15 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
     }
 
 
-    Box(modifier = Modifier.fillMaxSize().background(Color.White).onGloballyPositioned { layoutOffset = it.localToWindow(androidx.compose.ui.geometry.Offset.Zero) }) {
-        // 修改4: 展开菜单时，点击背景关闭
+    Box(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp).onGloballyPositioned { layoutOffset = it.localToWindow(androidx.compose.ui.geometry.Offset.Zero) }) {
         if (isLandscape) {
-            Row(modifier = Modifier.fillMaxSize().background(BgGreen.copy(alpha = 0.3f))) {
-                // 左侧日历区 (3:2 比例)
-                Card(
-                    modifier = Modifier.weight(3f).fillMaxHeight().padding(8.dp)
-                        .onGloballyPositioned { parentBounds = it.boundsInWindow() },
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(12.dp), // 统一圆角
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            Row(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // 左侧可折叠日历区 (3:2 比例)
+                Box(
+                    modifier = Modifier.weight(3f).fillMaxHeight()
+                        .onGloballyPositioned { parentBounds = it.boundsInWindow() }
                 ) {
-                    MonthCalendarView(
+                    CollapsibleCalendarCard(
                         viewModel = viewModel,
                         selectedDate = selectedDate,
                         modifier = Modifier.fillMaxSize(),
@@ -195,7 +193,7 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                             prefs.edit { putBoolean("cloud_sync_enabled", enabled) }
                         },
                         onDateSelected = { cal -> selectedDateMillis = cal.timeInMillis },
-                        onDateClicked = { date, offset, size -> 
+                        onDateClicked = { date, offset, size ->
                             popoverDate = date
                             popoverOffset = offset
                             popoverSize = size
@@ -204,19 +202,19 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                         onPetProfileClick = { showPetProfileDialog = true }
                     )
                 }
-                
-                // 右侧详情区 (3:2 比例)
-                Card(
-                    modifier = Modifier.weight(2f).fillMaxHeight().padding(8.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+
+                // 右侧旅行时间轴区 (3:2 比例)
+                Surface(
+                    modifier = Modifier.weight(2f).fillMaxHeight(),
+                    shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
+                    color = WangCaiTheme.BgApp
                 ) {
                     Box(modifier = Modifier.fillMaxSize()) {
                         DayDetailView(viewModel = viewModel, date = selectedDate)
                         if (isSyncing) {
                             LinearProgressIndicator(
                                 modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).height(2.dp),
-                                color = DeepGreen,
+                                color = WangCaiTheme.SagePrimary,
                                 trackColor = Color.Transparent
                             )
                         }
@@ -224,56 +222,183 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                 }
             }
         } else {
-            // 修改1: 竖屏也采用双卡片设计
-            Column(modifier = Modifier.fillMaxSize().background(BgGreen.copy(alpha = 0.2f)).padding(8.dp)) {
-                Card(
-                    modifier = Modifier.fillMaxWidth().weight(3f) // 调整为 3:2
-                        .onGloballyPositioned { parentBounds = it.boundsInWindow() },
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(12.dp), // 统一圆角
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            // 竖屏：可折叠日历 + 旅行时间轴流水账统一滚动流
+            val foodLogs by viewModel.foodLogs.collectAsState()
+            val waterLogs by viewModel.waterLogs.collectAsState()
+            val weightLogs by viewModel.weightLogs.collectAsState()
+            val medLogs by viewModel.medicationLogs.collectAsState()
+            val excretionLogs by viewModel.excretionLogs.collectAsState()
+            val dewormingLogs by viewModel.dewormingLogs.collectAsState()
+            val snacks by viewModel.snacks.collectAsState()
+            val snackLogs by viewModel.snackLogs.collectAsState()
+            val medications by viewModel.medications.collectAsState()
+
+            val dailyRecords = remember(
+                selectedDate, foodLogs, waterLogs, weightLogs, medLogs,
+                excretionLogs, dewormingLogs, snackLogs, medications, snacks
+            ) {
+                buildDailyRecordsList(
+                    date = selectedDate,
+                    foodLogs = foodLogs,
+                    waterLogs = waterLogs,
+                    weightLogs = weightLogs,
+                    medLogs = medLogs,
+                    excretionLogs = excretionLogs,
+                    dewormingLogs = dewormingLogs,
+                    snackLogs = snackLogs,
+                    medications = medications,
+                    snacks = snacks
+                )
+            }
+
+            var expandedKey by remember(selectedDateMillis) { mutableStateOf<String?>(null) }
+            var selectedRecordForAction by remember { mutableStateOf<RecordItem?>(null) }
+            var showEditDialog by remember { mutableStateOf(false) }
+            var showDeleteConfirmDialog by remember { mutableStateOf(false) }
+
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    MonthCalendarView(
-                        viewModel = viewModel,
-                        selectedDate = selectedDate,
-                        cloudSyncEnabled = cloudSyncEnabled,
-                        onCloudSyncToggle = { enabled ->
-                            cloudSyncEnabled = enabled
-                            prefs.edit { putBoolean("cloud_sync_enabled", enabled) }
-                        },
-                        onDateSelected = { cal -> selectedDateMillis = cal.timeInMillis },
-                        onDateClicked = { date, offset, size -> 
-                            popoverDate = date
-                            popoverOffset = offset
-                            popoverSize = size
-                        },
-                        onAccountClick = { showAccountMenu = !showAccountMenu },
-                        onPetProfileClick = { showPetProfileDialog = true }
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth().weight(2f), // 调整为 3:2
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    shape = RoundedCornerShape(12.dp), // 统一圆角
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        DayDetailView(viewModel = viewModel, date = selectedDate)
-                        if (isSyncing) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).height(2.dp),
-                                color = DeepGreen,
-                                trackColor = Color.Transparent
+                    item(key = "calendar_card") {
+                        Box(modifier = Modifier.onGloballyPositioned { parentBounds = it.boundsInWindow() }) {
+                            CollapsibleCalendarCard(
+                                viewModel = viewModel,
+                                selectedDate = selectedDate,
+                                cloudSyncEnabled = cloudSyncEnabled,
+                                onCloudSyncToggle = { enabled ->
+                                    cloudSyncEnabled = enabled
+                                    prefs.edit { putBoolean("cloud_sync_enabled", enabled) }
+                                },
+                                onDateSelected = { cal -> selectedDateMillis = cal.timeInMillis },
+                                onDateClicked = { date, offset, size ->
+                                    popoverDate = date
+                                    popoverOffset = offset
+                                    popoverSize = size
+                                },
+                                onAccountClick = { showAccountMenu = !showAccountMenu },
+                                onPetProfileClick = { showPetProfileDialog = true }
+                            )
+                        }
+                    }
+
+                    item(key = "timeline_header") {
+                        TimelineDayHeader(date = selectedDate, records = dailyRecords)
+                    }
+
+                    if (dailyRecords.isEmpty()) {
+                        item(key = "timeline_empty") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(WangCaiTheme.TimelineCardRadius),
+                                color = WangCaiTheme.CardWhite,
+                                border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    Icon(
+                                        Icons.Default.Inbox,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(44.dp),
+                                        tint = WangCaiTheme.InkMuted.copy(alpha = 0.5f)
+                                    )
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Text(
+                                        text = "当天暂无记录，点击右下角 + 增加一条吧",
+                                        fontSize = 12.sp,
+                                        color = WangCaiTheme.InkMuted
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        itemsIndexed(
+                            items = dailyRecords,
+                            key = { idx, item -> "${item.timestamp}_${item.title}_$idx" }
+                        ) { idx, record ->
+                            val rowKey = "${record.timestamp}_${record.title}_$idx"
+                            TimelineRecordCard(
+                                record = record,
+                                index = idx,
+                                isLast = idx == dailyRecords.lastIndex,
+                                isExpanded = expandedKey == rowKey,
+                                onToggleExpand = {
+                                    expandedKey = if (expandedKey == rowKey) null else rowKey
+                                },
+                                onEdit = {
+                                    selectedRecordForAction = record
+                                    showEditDialog = true
+                                },
+                                onDelete = {
+                                    selectedRecordForAction = record
+                                    showDeleteConfirmDialog = true
+                                }
                             )
                         }
                     }
                 }
+
+                if (isSyncing) {
+                    LinearProgressIndicator(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).height(2.dp),
+                        color = WangCaiTheme.SagePrimary,
+                        trackColor = Color.Transparent
+                    )
+                }
+            }
+
+            if (showDeleteConfirmDialog && selectedRecordForAction != null) {
+                AlertDialog(
+                    onDismissRequest = { showDeleteConfirmDialog = false },
+                    title = { Text("确认删除") },
+                    text = { Text("确定要删除这条 ${selectedRecordForAction?.title} 记录吗？此操作不可撤销。") },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            when (val raw = selectedRecordForAction?.rawData) {
+                                is ConsumptionLog -> viewModel.deleteConsumption(raw)
+                                is WeightLog -> viewModel.deleteWeight(raw)
+                                is MedicationLog -> viewModel.deleteMedicationLog(raw)
+                                is ExcretionLog -> viewModel.deleteExcretion(raw)
+                                is DewormingLog -> viewModel.deleteDewormingLog(raw)
+                                is SnackLog -> viewModel.deleteSnackLog(raw)
+                            }
+                            showDeleteConfirmDialog = false
+                            selectedRecordForAction = null
+                            expandedKey = null
+                        }) { Text("确认删除", color = Color.Red, fontWeight = FontWeight.Bold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showDeleteConfirmDialog = false }) { Text("取消", color = Color.Gray) }
+                    }
+                )
+            }
+
+            if (showEditDialog && selectedRecordForAction != null) {
+                EditRecordDialog(
+                    record = selectedRecordForAction!!,
+                    onConfirm = { updatedData ->
+                        when (updatedData) {
+                            is ConsumptionLog -> viewModel.updateConsumption(updatedData)
+                            is WeightLog -> viewModel.updateWeightLog(updatedData)
+                            is MedicationLog -> viewModel.updateMedicationLog(updatedData)
+                            is ExcretionLog -> viewModel.updateExcretion(updatedData)
+                            is DewormingLog -> viewModel.updateDewormingLog(updatedData)
+                            is SnackLog -> viewModel.updateSnackLog(updatedData)
+                        }
+                        showEditDialog = false
+                        selectedRecordForAction = null
+                    },
+                    onDismiss = { showEditDialog = false; selectedRecordForAction = null }
+                )
             }
         }
 
-        // --- 新增：透明点击拦截层，用于点击空白处自动关闭悬浮菜单 ---
-        if (showFabMenu || showAccountMenu) {
+        // --- 新增：透明点击拦截层，用于点击空白处自动关闭账户菜单 ---
+        if (showAccountMenu) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -281,8 +406,7 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                     .clickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null
-                    ) { 
-                        showFabMenu = false
+                    ) {
                         showAccountMenu = false
                     }
             )
@@ -362,84 +486,36 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                 .align(Alignment.BottomEnd)
                 .padding(if (isLandscape) 16.dp else 24.dp)
         ) {
-            val menuContent = @Composable {
-                FabMenuItem("驱虫", painterResource(R.drawable.ic_deworm), isLandscape) {
-                    showDewormingDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("拉屎撒尿", painterResource(R.drawable.ic_poop), isLandscape) {
-                    showExcretionDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("来个零食", painterResource(R.drawable.ic_snack), isLandscape) {
-                    showSnackLogDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("需要吃药", painterResource(R.drawable.ic_medicine), isLandscape) {
-                    showMedLogDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("吃吃", painterResource(R.drawable.ic_food), isLandscape) {
-                    showFoodDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("喝喝", painterResource(R.drawable.ic_water), isLandscape) {
-                    showWaterDialog = true
-                    showFabMenu = false
-                }
-                FabMenuItem("体重", painterResource(R.drawable.ic_weight), isLandscape) {
-                    showWeightDialog = true
-                    showFabMenu = false
-                }
+            FloatingActionButton(
+                onClick = { showFabMenu = true },
+                shape = CircleShape,
+                containerColor = WangCaiTheme.SagePrimary,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Default.Add, "增加一条", modifier = Modifier.size(28.dp))
             }
+        }
 
-            if (isLandscape) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AnimatedVisibility(
-                        visible = showFabMenu,
-                        enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(),
-                        exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut()
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(end = 12.dp)
-                        ) {
-                            menuContent()
-                        }
-                    }
-                    FloatingActionButton(
-                        onClick = { showFabMenu = !showFabMenu },
-                        containerColor = DeepGreen,
-                        contentColor = Color.White
-                    ) {
-                        Icon(if (showFabMenu) Icons.Default.Close else Icons.Default.Add, "添加", modifier = Modifier.size(32.dp))
-                    }
-                }
-            } else {
-                Column(horizontalAlignment = Alignment.End) {
-                    AnimatedVisibility(
-                        visible = showFabMenu,
-                        enter = expandVertically() + fadeIn(),
-                        exit = shrinkVertically() + fadeOut()
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.End,
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        ) {
-                            menuContent()
-                        }
-                    }
-                    FloatingActionButton(
-                        onClick = { showFabMenu = !showFabMenu },
-                        containerColor = DeepGreen,
-                        contentColor = Color.White
-                    ) {
-                        Icon(if (showFabMenu) Icons.Default.Close else Icons.Default.Add, "添加", modifier = Modifier.size(32.dp))
-                    }
-                }
+        val medsForFan by viewModel.medications.collectAsState()
+        val snacksForFan by viewModel.snacks.collectAsState()
+        FanEntryOverlay(
+            visible = showFabMenu,
+            medications = medsForFan,
+            snacks = snacksForFan,
+            onDismiss = { showFabMenu = false },
+            onOpenInput = { mode ->
+                activeFloatingInputMode = mode
             }
+        )
+
+        activeFloatingInputMode?.let { mode ->
+            FloatingInputOverlay(
+                mode = mode,
+                viewModel = viewModel,
+                initialDate = additionInitialDate,
+                onDismiss = { activeFloatingInputMode = null },
+                onTypeCreated = { /* 保持扇形浮层打开以便继续选择刚创建的种类 */ }
+            )
         }
     }
 
@@ -557,10 +633,20 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
 
     if (showPetProfileDialog) {
         val profile by viewModel.petProfile.collectAsState()
-        PetProfileDialog(
+        val foodBowl by viewModel.foodBowl.collectAsState()
+        val waterBowl by viewModel.waterBowl.collectAsState()
+        EnhancedPetProfileDialog(
             profile = profile,
-            onConfirm = { nickname, breed, birthday, avatarPath ->
+            foodBowl = foodBowl,
+            waterBowl = waterBowl,
+            onConfirm = { nickname, breed, birthday, avatarPath, foodTare, waterTare ->
                 viewModel.updatePetProfile(nickname, breed, birthday, avatarPath)
+                if (foodTare != null && foodTare != (foodBowl?.tareWeight ?: 0f)) {
+                    viewModel.updateBowl(foodBowl?.name ?: "食盆", foodTare, BowlType.FOOD, foodBowl?.id)
+                }
+                if (waterTare != null && waterTare != (waterBowl?.tareWeight ?: 0f)) {
+                    viewModel.updateBowl(waterBowl?.name ?: "水盆", waterTare, BowlType.WATER, waterBowl?.id)
+                }
                 showPetProfileDialog = false
             },
             onDismiss = { showPetProfileDialog = false }
@@ -916,6 +1002,63 @@ fun CalendarDataRow(resId: Int, text: String, color: Color) {
     }
 }
 
+fun buildDailyRecordsList(
+    date: Calendar,
+    foodLogs: List<ConsumptionLog>,
+    waterLogs: List<ConsumptionLog>,
+    weightLogs: List<WeightLog>,
+    medLogs: List<MedicationLog>,
+    excretionLogs: List<ExcretionLog>,
+    dewormingLogs: List<DewormingLog>,
+    snackLogs: List<SnackLog>,
+    medications: List<Medication>,
+    snacks: List<Snack>
+): List<RecordItem> {
+    val list = mutableListOf<RecordItem>()
+    foodLogs.filter { isSameDay(it.timestamp, date) }.forEach {
+        val (typeStr, resId, color) = when (it.type) {
+            ConsumptionType.ADD -> Triple("添加饮食", R.drawable.ic_food, DeepGreen)
+            ConsumptionType.EAT -> Triple("吃吃", R.drawable.ic_food, FoodColor)
+            ConsumptionType.CLEAR -> Triple("清空碗", R.drawable.ic_food, DeepGreen)
+        }
+        list.add(RecordItem(it.timestamp, typeStr, "${if (it.amount > 0) "+" else ""}${"%.1f".format(it.amount)}g", resId, color, it, subtitle = it.changeDetail))
+    }
+    waterLogs.filter { isSameDay(it.timestamp, date) }.forEach {
+        val (typeStr, resId, color) = when (it.type) {
+            ConsumptionType.ADD -> Triple("添加饮水", R.drawable.ic_water, DeepGreen)
+            ConsumptionType.EAT -> Triple("喝喝", R.drawable.ic_water, WaterColor)
+            ConsumptionType.CLEAR -> Triple("清空碗", R.drawable.ic_water, DeepGreen)
+        }
+        list.add(RecordItem(it.timestamp, typeStr, "${if (it.amount > 0) "+" else ""}${"%.1f".format(it.amount)}ml", resId, color, it, subtitle = it.changeDetail))
+    }
+    weightLogs.filter { isSameDay(it.timestamp, date) }.forEach {
+        list.add(RecordItem(it.timestamp, "体重记录", "${it.weight}kg", R.drawable.ic_weight, WangCaiTheme.WeightIndigo, it))
+    }
+    medLogs.filter { isSameDay(it.timestamp, date) }.forEach { log ->
+        val med = medications.find { it.id == log.medicationId || (it.name == log.medicationName && it.name.isNotBlank()) }
+        val medName = med?.name?.takeIf { it.isNotBlank() } ?: log.medicationName.ifBlank { "未知药品" }
+        val unit = med?.unit ?: ""
+        list.add(RecordItem(log.timestamp, "用药 · $medName", "${log.dosage}$unit", resolveMedicationIconRes(medName), resolveMedicationColor(medName), log))
+    }
+    excretionLogs.filter { isSameDay(it.timestamp, date) }.forEach {
+        val (typeStr, resId, color) = if (it.type == ExcretionType.POOP) Triple("拉屎", R.drawable.ic_poop, PoopColor) else Triple("撒尿", R.drawable.ic_pee, PeeColor)
+        list.add(RecordItem(it.timestamp, typeStr, it.shape ?: "记录", resId, color, it))
+    }
+    dewormingLogs.filter { isSameDay(it.timestamp, date) }.forEach {
+        val typeStr = if (it.type == DewormingType.INTERNAL) "内驱" else "外驱"
+        val resId = if (it.type == DewormingType.INTERNAL) R.drawable.ic_deworm_internal else R.drawable.ic_deworm_external
+        list.add(RecordItem(it.timestamp, "驱虫", typeStr, resId, WangCaiTheme.DewormTeal, it))
+    }
+    snackLogs.filter { isSameDay(it.timestamp, date) }.forEach { log ->
+        val snack = snacks.find { it.id == log.snackId || (it.name == log.snackName && it.name.isNotBlank()) }
+        val snackName = snack?.name?.takeIf { it.isNotBlank() } ?: log.snackName.ifBlank { "未知零食" }
+        val unit = snack?.unit ?: ""
+        list.add(RecordItem(log.timestamp, "零食 · $snackName", "${log.amount}$unit", resolveSnackIconRes(snackName), WangCaiTheme.SnackApricot, log))
+    }
+    list.sortByDescending { it.timestamp }
+    return list
+}
+
 @Composable
 fun DayDetailView(viewModel: PetViewModel, date: Calendar) {
     val foodLogs by viewModel.foodLogs.collectAsState()
@@ -928,89 +1071,72 @@ fun DayDetailView(viewModel: PetViewModel, date: Calendar) {
     val snackLogs by viewModel.snackLogs.collectAsState()
     val medications by viewModel.medications.collectAsState()
 
-    val dailyRecords = remember(date, foodLogs, waterLogs, weightLogs, medLogs, excretionLogs, dewormingLogs, snackLogs) {
-        val list = mutableListOf<RecordItem>()
-        foodLogs.filter { isSameDay(it.timestamp, date) }.forEach { 
-            val (typeStr, resId, color) = when(it.type) {
-                ConsumptionType.ADD -> Triple("添加饮食", R.drawable.ic_food, DeepGreen)
-                ConsumptionType.EAT -> Triple("吃吃", R.drawable.ic_food, FoodColor)
-                ConsumptionType.CLEAR -> Triple("清空碗", R.drawable.ic_food, DeepGreen)
-            }
-            list.add(RecordItem(it.timestamp, typeStr, "${if(it.amount > 0) "+" else ""}${"%.1f".format(it.amount)}g", resId, color, it, subtitle = it.changeDetail))
-        }
-        waterLogs.filter { isSameDay(it.timestamp, date) }.forEach {
-            val (typeStr, resId, color) = when(it.type) {
-                ConsumptionType.ADD -> Triple("添加饮水", R.drawable.ic_water, DeepGreen)
-                ConsumptionType.EAT -> Triple("喝喝", R.drawable.ic_water, WaterColor)
-                ConsumptionType.CLEAR -> Triple("清空碗", R.drawable.ic_water, DeepGreen)
-            }
-            list.add(RecordItem(it.timestamp, typeStr, "${if(it.amount > 0) "+" else ""}${"%.1f".format(it.amount)}ml", resId, color, it, subtitle = it.changeDetail))
-        }
-        weightLogs.filter { isSameDay(it.timestamp, date) }.forEach {
-            list.add(RecordItem(it.timestamp, "体重记录", "${it.weight}kg", R.drawable.ic_weight, MediumGreen, it))
-        }
-        medLogs.filter { isSameDay(it.timestamp, date) }.forEach { log ->
-            val medName = log.medicationName.ifBlank { 
-                medications.find { it.id == log.medicationId || (it.name == log.medicationName && it.name.isNotBlank()) }?.name ?: "未知药品" 
-            }
-            list.add(RecordItem(log.timestamp, "用药", "$medName ${log.dosage}", R.drawable.ic_medicine, MediumGreen, log))
-        }
-        excretionLogs.filter { isSameDay(it.timestamp, date) }.forEach {
-            val (typeStr, resId, color) = if(it.type == ExcretionType.POOP) Triple("拉屎", R.drawable.ic_poop, PoopColor) else Triple("撒尿", R.drawable.ic_pee, PeeColor)
-            list.add(RecordItem(it.timestamp, typeStr, it.shape ?: "记录", resId, color, it))
-        }
-        dewormingLogs.filter { isSameDay(it.timestamp, date) }.forEach {
-            val typeStr = if (it.type == DewormingType.INTERNAL) "内驱" else "外驱"
-            val resId = if (it.type == DewormingType.INTERNAL) R.drawable.ic_deworm_internal else R.drawable.ic_deworm_external
-            list.add(RecordItem(it.timestamp, "驱虫", typeStr, resId, DeepGreen, it))
-        }
-        snackLogs.filter { isSameDay(it.timestamp, date) }.forEach { log ->
-            val snackName = log.snackName.ifBlank { 
-                snacks.find { it.id == log.snackId || (it.name == log.snackName && it.name.isNotBlank()) }?.name ?: "未知零食" 
-            }
-            list.add(RecordItem(log.timestamp, "零食", "$snackName ${log.amount}", R.drawable.ic_snack, DeepGreen, log))
-        }
-        list.sortByDescending { it.timestamp }
-        list
+    val dailyRecords = remember(
+        date, foodLogs, waterLogs, weightLogs, medLogs,
+        excretionLogs, dewormingLogs, snackLogs, medications, snacks
+    ) {
+        buildDailyRecordsList(
+            date = date,
+            foodLogs = foodLogs,
+            waterLogs = waterLogs,
+            weightLogs = weightLogs,
+            medLogs = medLogs,
+            excretionLogs = excretionLogs,
+            dewormingLogs = dewormingLogs,
+            snackLogs = snackLogs,
+            medications = medications,
+            snacks = snacks
+        )
     }
 
+    var expandedKey by remember(date.timeInMillis) { mutableStateOf<String?>(null) }
     var selectedRecord by remember { mutableStateOf<RecordItem?>(null) }
-    var showActionDialog by remember { mutableStateOf(false) }
     var showEditDialog by remember { mutableStateOf(false) }
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
-    if (dailyRecords.isEmpty()) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Default.Inbox, null, modifier = Modifier.size(64.dp), tint = Color.LightGray)
-                Text("当天暂无记录", color = Color.Gray)
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        item(key = "landscape_timeline_header") {
+            TimelineDayHeader(date = date, records = dailyRecords)
+        }
+        if (dailyRecords.isEmpty()) {
+            item(key = "landscape_timeline_empty") {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(WangCaiTheme.TimelineCardRadius),
+                    color = WangCaiTheme.CardWhite,
+                    border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Icon(Icons.Default.Inbox, null, modifier = Modifier.size(44.dp), tint = WangCaiTheme.InkMuted.copy(alpha = 0.5f))
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text("当天暂无记录", fontSize = 12.sp, color = WangCaiTheme.InkMuted)
+                    }
+                }
+            }
+        } else {
+            itemsIndexed(
+                items = dailyRecords,
+                key = { idx, item -> "${item.timestamp}_${item.title}_$idx" }
+            ) { idx, record ->
+                val rowKey = "${record.timestamp}_${record.title}_$idx"
+                TimelineRecordCard(
+                    record = record,
+                    index = idx,
+                    isLast = idx == dailyRecords.lastIndex,
+                    isExpanded = expandedKey == rowKey,
+                    onToggleExpand = { expandedKey = if (expandedKey == rowKey) null else rowKey },
+                    onEdit = { selectedRecord = record; showEditDialog = true },
+                    onDelete = { selectedRecord = record; showDeleteConfirmDialog = true }
+                )
             }
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().background(Color.White), 
-            contentPadding = PaddingValues(12.dp), // 缩小内边距
-            verticalArrangement = Arrangement.spacedBy(8.dp) // 缩小行间距
-        ) {
-            items(dailyRecords) { record ->
-                RecordRow(record, onClick = { selectedRecord = record; showActionDialog = true })
-            }
-        }
-    }
-
-    if (showActionDialog && selectedRecord != null) {
-        AlertDialog(
-            onDismissRequest = { showActionDialog = false },
-            title = { Text("选择操作") },
-            text = { Text("您想要对这条 ${selectedRecord?.title} 记录做什么？") },
-            confirmButton = { TextButton(onClick = { showActionDialog = false; showEditDialog = true }) { Text("修改", color = DeepGreen) } },
-            dismissButton = {
-                TextButton(onClick = {
-                    showActionDialog = false
-                    showDeleteConfirmDialog = true
-                }) { Text("删除", color = Color.Red) }
-            }
-        )
     }
 
     if (showDeleteConfirmDialog && selectedRecord != null) {
@@ -1018,7 +1144,7 @@ fun DayDetailView(viewModel: PetViewModel, date: Calendar) {
             onDismissRequest = { showDeleteConfirmDialog = false },
             title = { Text("确认删除") },
             text = { Text("确定要删除这条 ${selectedRecord?.title} 记录吗？此操作不可撤销。") },
-            confirmButton = { 
+            confirmButton = {
                 TextButton(onClick = {
                     when (val raw = selectedRecord?.rawData) {
                         is ConsumptionLog -> viewModel.deleteConsumption(raw)
@@ -1030,6 +1156,7 @@ fun DayDetailView(viewModel: PetViewModel, date: Calendar) {
                     }
                     showDeleteConfirmDialog = false
                     selectedRecord = null
+                    expandedKey = null
                 }) { Text("确认删除", color = Color.Red, fontWeight = FontWeight.Bold) }
             },
             dismissButton = {

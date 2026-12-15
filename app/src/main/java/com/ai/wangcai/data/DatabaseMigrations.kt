@@ -70,10 +70,21 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_25_26 = object : Migration(25, 26) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("UPDATE medications SET name = REPLACE(name, '牛磺胺', '牛磺酸') WHERE name LIKE '%牛磺胺%'")
+            db.execSQL("UPDATE medication_logs SET medicationName = REPLACE(medicationName, '牛磺胺', '牛磺酸') WHERE medicationName LIKE '%牛磺胺%'")
+            db.execSQL("UPDATE snacks SET name = REPLACE(name, '牛磺胺', '牛磺酸') WHERE name LIKE '%牛磺胺%'")
+            db.execSQL("UPDATE snack_logs SET snackName = REPLACE(snackName, '牛磺胺', '牛磺酸') WHERE snackName LIKE '%牛磺胺%'")
+            db.execSQL("UPDATE activity_logs SET details = REPLACE(details, '牛磺胺', '牛磺酸') WHERE details LIKE '%牛磺胺%'")
+        }
+    }
+
     // 所有的手动迁移逻辑汇总
     fun all(): Array<Migration> = arrayOf(
         MIGRATION_22_23,
         MIGRATION_23_24,
-        MIGRATION_24_25
+        MIGRATION_24_25,
+        MIGRATION_25_26
     )
 }
