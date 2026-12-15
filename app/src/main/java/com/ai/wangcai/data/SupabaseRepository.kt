@@ -55,6 +55,7 @@ class SupabaseRepository {
                 keysToRemove.forEach { content.remove(it) }
                 
                 val cleanedJson = JsonObject(content).toString()
+                Log.d("SupabaseSync", "Final Cleaned JSON: $cleanedJson")
                 cleanedJson
             } else {
                 element.toString()
@@ -91,6 +92,7 @@ class SupabaseRepository {
             }
             val status = response.status.value
             val responseText = response.bodyAsText()
+            Log.d("SupabaseSync", "UPSERT $tableName | Status: $status | Body: $jsonString")
             NetworkResult(status < 400, status, jsonString, responseText)
         } catch (e: Exception) {
             Log.e("SupabaseSync", "UPSERT Error: ${e.localizedMessage}")
