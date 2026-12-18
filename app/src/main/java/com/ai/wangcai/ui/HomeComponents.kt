@@ -778,7 +778,7 @@ private fun MagnifiedMetricRow(
 }
 
 /**
- * 旅行时间轴头部（日期标题 + 当日吃吃/喝喝汇总 + 记录条数胶囊）
+ * 旅行时间轴头部（日期标题 + 两行当日全维度汇总 + 记录条数胶囊）
  */
 @Composable
 fun TimelineDayHeader(
@@ -790,14 +790,65 @@ fun TimelineDayHeader(
         .mapNotNull { it.rawData as? ConsumptionLog }
         .filter { it.bowlType == BowlType.FOOD && it.type == ConsumptionType.EAT }
         .sumOf { -it.amount.toDouble() }
+        .coerceAtLeast(0.0)
     val totalWater = records
         .mapNotNull { it.rawData as? ConsumptionLog }
         .filter { it.bowlType == BowlType.WATER && it.type == ConsumptionType.EAT }
         .sumOf { -it.amount.toDouble() }
+        .coerceAtLeast(0.0)
+    val poopCount = records.count { (it.rawData as? ExcretionLog)?.type == ExcretionType.POOP }
+    val peeCount = records.count { (it.rawData as? ExcretionLog)?.type == ExcretionType.PEE }
 
     val fmtNum: (Double) -> String = { v ->
-        if (v % 1.0 == 0.0) "${v.toInt()}" else "%.1f".format(v)
+        val rounded = kotlin.math.round(v * 10.0) / 10.0
+        if (rounded % 1.0 == 0.0) "${rounded.toInt()}" else "%.1f".format(rounded)
     }
+
+    val medTotals = linkedMapOf<String, Double>()
+    val snackTotals = linkedMapOf<String, Double>()
+    records.forEach { item ->
+        when (val raw = item.rawData) {
+            is MedicationLog -> {
+                val medName = item.title.removePrefix("用药 · ").ifBlank {
+                    raw.medicationName.ifBlank { "未知药品" }
+                }
+                medTotals[medName] = (medTotals[medName] ?: 0.0) + raw.dosage.toDouble().coerceAtLeast(0.0)
+            }
+            is SnackLog -> {
+                val snackName = item.title.removePrefix("零食 · ").ifBlank {
+                    raw.snackName.ifBlank { "未知零食" }
+                }
+                snackTotals[snackName] = (snackTotals[snackName] ?: 0.0) + raw.amount.toDouble().coerceAtLeast(0.0)
+            }
+        }
+    }
+
+    val line1Parts = buildList {
+        if ((kotlin.math.round(totalFood * 10.0) / 10.0) > 0.0) add("吃吃${fmtNum(totalFood)}")
+        if ((kotlin.math.round(totalWater * 10.0) / 10.0) > 0.0) add("喝喝${fmtNum(totalWater)}")
+        if (poopCount > 0) add("拉$poopCount")
+        if (peeCount > 0) add("撒$peeCount")
+    }
+    val line2Parts = buildList {
+        medTotals.forEach { (name, qty) ->
+            if ((kotlin.math.round(qty * 10.0) / 10.0) > 0.0) {
+                add("$name${fmtNum(qty)}")
+            }
+        }
+        snackTotals.forEach { (name, qty) ->
+            if ((kotlin.math.round(qty * 10.0) / 10.0) > 0.0) {
+                add("$name${fmtNum(qty)}")
+            }
+        }
+    }
+
+    val line1Text = when {
+        records.isEmpty() -> "暂无记录"
+        line1Parts.isNotEmpty() -> line1Parts.joinToString(" · ")
+        line2Parts.isNotEmpty() -> ""
+        else -> "其他记录 ${records.size} 条"
+    }
+    val line2Text = line2Parts.joinToString(" · ")
 
     Row(
         modifier = Modifier
@@ -806,7 +857,11 @@ fun TimelineDayHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 8.dp)
+        ) {
             Text(
                 text = dateTitle,
                 fontSize = 16.sp,
@@ -814,14 +869,26 @@ fun TimelineDayHeader(
                 color = WangCaiTheme.InkPrimary,
                 style = LocalTextStyle.current.tnum()
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = if (records.isEmpty()) "暂无记录"
-                else "吃吃 ${fmtNum(totalFood)}g · 喝喝 ${fmtNum(totalWater)}ml",
-                fontSize = 11.sp,
-                color = WangCaiTheme.InkMuted,
-                style = LocalTextStyle.current.tnum()
-            )
+            if (line1Text.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = line1Text,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = WangCaiTheme.InkMuted,
+                    style = LocalTextStyle.current.tnum()
+                )
+            }
+            if (line2Text.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(if (line1Text.isNotEmpty()) 1.dp else 2.dp))
+                Text(
+                    text = line2Text,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    color = WangCaiTheme.InkMuted,
+                    style = LocalTextStyle.current.tnum()
+                )
+            }
         }
         Surface(
             shape = CircleShape,
