@@ -23,6 +23,9 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
+import java.text.SimpleDateFormat
+import java.util.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -79,20 +82,125 @@ private data class FanCardItem(
 )
 
 /**
- * 模块 3：「记一笔」二级扇形滑动卡片浮层
+ * 模块 3：「记一笔」二级扇形滑动卡片浮层（竖屏底部浮层）
  */
 @Composable
 fun FanEntryOverlay(
     visible: Boolean,
     medications: List<Medication>,
     snacks: List<Snack>,
+    selectedDateTime: Calendar,
+    onDateTimeChange: (Calendar) -> Unit,
     onDismiss: () -> Unit,
     onOpenInput: (FloatingInputMode) -> Unit
 ) {
+    var level2Category by remember(visible) { mutableStateOf<Level1Category?>(null) }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(180)),
+        exit = fadeOut(tween(150))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0x521F2623))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null
+                ) {
+                    // 二级卡片时点击空白遮罩直接退回一级，不关闭弹窗
+                    if (level2Category != null) level2Category = null else onDismiss()
+                },
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            AnimatedVisibility(
+                visible = visible,
+                enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = WangCaiTheme.studioSpring()),
+                exit = slideOutVertically(targetOffsetY = { it / 2 })
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            // 卡片区外点击：若处于二级也退回一级
+                            if (level2Category != null) level2Category = null
+                        },
+                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+                    color = WangCaiTheme.BgApp,
+                    shadowElevation = 0.dp
+                ) {
+                    FanEntryPanelContent(
+                        medications = medications,
+                        snacks = snacks,
+                        level2Category = level2Category,
+                        selectedDateTime = selectedDateTime,
+                        onDateTimeChange = onDateTimeChange,
+                        onLevel2Change = { level2Category = it },
+                        onDismiss = onDismiss,
+                        onOpenInput = onOpenInput
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 横屏分屏右侧「增加一条」嵌入式面板（5:5 布局）
+ */
+@Composable
+fun FanEntrySidePanel(
+    medications: List<Medication>,
+    snacks: List<Snack>,
+    selectedDateTime: Calendar,
+    onDateTimeChange: (Calendar) -> Unit,
+    onDismiss: () -> Unit,
+    onOpenInput: (FloatingInputMode) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var level2Category by remember { mutableStateOf<Level1Category?>(null) }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
+        color = WangCaiTheme.CardWhite,
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+    ) {
+        FanEntryPanelContent(
+            medications = medications,
+            snacks = snacks,
+            level2Category = level2Category,
+            selectedDateTime = selectedDateTime,
+            onDateTimeChange = onDateTimeChange,
+            onLevel2Change = { level2Category = it },
+            onDismiss = onDismiss,
+            onOpenInput = onOpenInput,
+            isCompact = true
+        )
+    }
+}
+
+@Composable
+private fun FanEntryPanelContent(
+    medications: List<Medication>,
+    snacks: List<Snack>,
+    level2Category: Level1Category?,
+    selectedDateTime: Calendar,
+    onDateTimeChange: (Calendar) -> Unit,
+    onLevel2Change: (Level1Category?) -> Unit,
+    onDismiss: () -> Unit,
+    onOpenInput: (FloatingInputMode) -> Unit,
+    isCompact: Boolean = false
+) {
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
+    var showDateTimePicker by remember { mutableStateOf(false) }
 
-    var level2Category by remember(visible) { mutableStateOf<Level1Category?>(null) }
     val deckPosition = remember { Animatable(0f) }
     var lastHapticIndex by remember { mutableIntStateOf(0) }
 
@@ -187,14 +295,14 @@ fun FanEntryOverlay(
     }
 
     fun enterLevel2(cat: Level1Category) {
-        level2Category = cat
+        onLevel2Change(cat)
         lastHapticIndex = 0
         scope.launch { deckPosition.snapTo(0f) }
     }
 
     fun returnToLevel1() {
         val backIndex = level2Category?.let { Level1Category.entries.indexOf(it) }?.coerceAtLeast(0) ?: 0
-        level2Category = null
+        onLevel2Change(null)
         lastHapticIndex = backIndex
         scope.launch { deckPosition.snapTo(backIndex.toFloat()) }
     }
@@ -207,55 +315,18 @@ fun FanEntryOverlay(
         }
     }
 
-    if (visible) {
-        BackHandler {
-            if (level2Category != null) returnToLevel1() else onDismiss()
-        }
+    BackHandler {
+        if (level2Category != null) returnToLevel1() else onDismiss()
     }
 
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(150))
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .let { if (isCompact) it.fillMaxHeight() else it }
+            .padding(top = if (isCompact) 12.dp else 14.dp, bottom = if (isCompact) 12.dp else 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = if (isCompact) Arrangement.SpaceBetween else Arrangement.Top
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0x521F2623))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null
-                ) {
-                    // 二级卡片时点击空白遮罩直接退回一级，不关闭弹窗
-                    if (level2Category != null) returnToLevel1() else onDismiss()
-                },
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            AnimatedVisibility(
-                visible = visible,
-                enter = slideInVertically(initialOffsetY = { it / 2 }, animationSpec = WangCaiTheme.studioSpring()),
-                exit = slideOutVertically(targetOffsetY = { it / 2 })
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            // 卡片区外点击：若处于二级也退回一级
-                            if (level2Category != null) returnToLevel1()
-                        },
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color = WangCaiTheme.BgApp,
-                    shadowElevation = 16.dp
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 14.dp, bottom = 24.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
                         // 顶部标题 / 二级返回面包屑
                         Row(
                             modifier = Modifier
@@ -281,19 +352,14 @@ fun FanEntryOverlay(
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Text(
-                                        text = "返回 · ${level2Category!!.title}",
+                                        text = "返回",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = WangCaiTheme.SageDark
                                     )
                                 }
                             } else {
-                                Text(
-                                    text = "增加一条",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = WangCaiTheme.InkPrimary
-                                )
+                                Spacer(modifier = Modifier.width(1.dp))
                             }
 
                             Box(
@@ -313,14 +379,18 @@ fun FanEntryOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        if (!isCompact) Spacer(modifier = Modifier.height(14.dp))
 
                         // 扇形舞台
                         val maxIdx = (activeDeck.size - 1).coerceAtLeast(0)
+                        val stageHeight = if (isCompact) 160.dp else 216.dp
+                        val cardWidth = if (isCompact) 132.dp else 156.dp
+                        val cardHeight = if (isCompact) 144.dp else 178.dp
+                        val cardSpacing = if (isCompact) 86f else 104f
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(208.dp)
+                                .height(stageHeight)
                                 .pointerInput(activeDeck) {
                                     val tracker = VelocityTracker()
                                     detectHorizontalDragGestures(
@@ -355,17 +425,17 @@ fun FanEntryOverlay(
                                 val offset = idx - currentPos
                                 if (abs(offset) <= 2.6f) {
                                     val isCentered = abs(offset) < 0.35f
-                                    val translateX = offset * 126f
-                                    val translateY = abs(offset) * 16f
-                                    val rotation = offset * 7.5f
+                                    val translateX = offset * cardSpacing
+                                    val translateY = abs(offset) * (if (isCompact) 18f else 26f)
+                                    val rotation = offset * 10.5f
                                     val scale = (1f - abs(offset) * 0.13f).coerceAtLeast(0.68f)
                                     val alpha = (1f - abs(offset) * 0.28f).coerceAtLeast(0.32f)
 
                                     val cardShape = RoundedCornerShape(WangCaiTheme.OuterCardRadius)
                                     Surface(
                                         modifier = Modifier
-                                            .width(156.dp)
-                                            .height(178.dp)
+                                            .width(cardWidth)
+                                            .height(cardHeight)
                                             .zIndex(10f - abs(offset))
                                             .graphicsLayer {
                                                 translationX = translateX.dp.toPx()
@@ -444,7 +514,7 @@ fun FanEntryOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(10.dp))
+                        if (!isCompact) Spacer(modifier = Modifier.height(10.dp))
 
                         // 底部 < 名称 01/08 > 切换器
                         val activeIdx = deckPosition.value.roundToInt().coerceIn(0, maxIdx)
@@ -497,34 +567,50 @@ fun FanEntryOverlay(
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        if (!isCompact) Spacer(modifier = Modifier.height(14.dp))
 
-                        // 扇形下方仅保留一枚触发按钮
-                        if (activeCard != null) {
-                            val triggerLabel = when {
-                                activeCard.drillCategory != null -> "选择${activeCard.title}"
-                                activeCard.isAddNew -> activeCard.title
-                                else -> "增加一条 · ${activeCard.title}"
-                            }
-                            Button(
-                                onClick = { activateCard(activeCard) },
-                                modifier = Modifier
-                                    .fillMaxWidth(0.72f)
-                                    .height(46.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = activeCard.accent)
+                        // 底部记录时间显示按钮（点击弹出时间选择弹窗）
+                        val dateTimeFmt = remember { SimpleDateFormat("yyyy-MM-dd  HH:mm", Locale.CHINA) }
+                        Surface(
+                            onClick = { showDateTimePicker = true },
+                            modifier = Modifier
+                                .fillMaxWidth(0.72f)
+                                .height(if (isCompact) 40.dp else 46.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            color = WangCaiTheme.SageSoft,
+                            border = BorderStroke(1.dp, WangCaiTheme.SagePrimary.copy(alpha = 0.25f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
+                                Icon(
+                                    Icons.Default.Schedule,
+                                    contentDescription = "选择记录时间",
+                                    tint = WangCaiTheme.SageDark,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = triggerLabel,
-                                    fontSize = 14.sp,
+                                    text = dateTimeFmt.format(selectedDateTime.time),
+                                    fontSize = if (isCompact) 12.5.sp else 13.5.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = WangCaiTheme.SageDark,
+                                    style = LocalTextStyle.current.tnum()
                                 )
                             }
                         }
                     }
-                }
-            }
-        }
-    }
+
+                    if (showDateTimePicker) {
+                        WheelDateTimePickerDialog(
+                            initialDateTime = selectedDateTime,
+                            onConfirm = { newCal ->
+                                onDateTimeChange(newCal)
+                                showDateTimePicker = false
+                            },
+                            onDismiss = { showDateTimePicker = false }
+                        )
+                    }
 }

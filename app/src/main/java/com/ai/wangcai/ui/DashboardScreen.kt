@@ -3,6 +3,10 @@ package com.ai.wangcai.ui
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.*
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.*
@@ -67,7 +71,12 @@ val PeeColor = WangCaiTheme.PeeBlue
 val ChartBarColor = WangCaiTheme.SurfaceSubtle
 
 @Composable
-fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) {
+fun DashboardScreen(
+    viewModel: PetViewModel,
+    showFabMenu: Boolean = false,
+    onShowFabMenuChange: (Boolean) -> Unit = {},
+    onSupabaseConfigClick: () -> Unit
+) {
     // 使用 rememberSaveable 保存日期（通过毫秒数转换）
     var selectedDateMillis by rememberSaveable { mutableLongStateOf(System.currentTimeMillis()) }
     val selectedDate = remember(selectedDateMillis) { 
@@ -77,7 +86,6 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
     // 移除 LaunchedEffect(Unit) 重置逻辑，因为它会导致旋转时日期重置
     // 如果需要点击底部菜单重置，已由 MainActivity 的 dashboardKey 处理
     
-    var showFabMenu by rememberSaveable { mutableStateOf(false) }
     var activeFloatingInputMode by remember { mutableStateOf<FloatingInputMode?>(null) }
     
     // 新增: 记录主布局相对于窗口的偏移，用于校正 Popup 位置
@@ -131,6 +139,9 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
         val now = Calendar.getInstance()
         if (isSameDay(selectedDate, now)) now else selectedDate
     }
+    var fanEntryDateTime by remember(showFabMenu, additionInitialDate) {
+        mutableStateOf(additionInitialDate.clone() as Calendar)
+    }
 
     // 云同步启用状态 (持久化存储)
     val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
@@ -177,10 +188,12 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
 
     Box(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp).onGloballyPositioned { layoutOffset = it.localToWindow(androidx.compose.ui.geometry.Offset.Zero) }) {
         if (isLandscape) {
+            val medsForFan by viewModel.medications.collectAsState()
+            val snacksForFan by viewModel.snacks.collectAsState()
             Row(modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                // 左侧可折叠日历区 (3:2 比例)
+                // 左侧常驻完整月历（5:5 布局，不被挤压或隐藏）
                 Box(
-                    modifier = Modifier.weight(3f).fillMaxHeight()
+                    modifier = Modifier.weight(1f).fillMaxHeight()
                         .onGloballyPositioned { parentBounds = it.boundsInWindow() }
                 ) {
                     CollapsibleCalendarCard(
@@ -203,21 +216,48 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                     )
                 }
 
-                // 右侧旅行时间轴区 (3:2 比例)
-                Surface(
-                    modifier = Modifier.weight(2f).fillMaxHeight(),
-                    shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
-                    color = WangCaiTheme.BgApp
-                ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
-                        DayDetailView(viewModel = viewModel, date = selectedDate)
-                        if (isSyncing) {
-                            LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).height(2.dp),
-                                color = WangCaiTheme.SagePrimary,
-                                trackColor = Color.Transparent
-                            )
+                // 右侧详情记录 + 悬浮「增加一条」遮罩层（5:5 布局）
+                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
+                        color = WangCaiTheme.CardWhite,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            DayDetailView(viewModel = viewModel, date = selectedDate)
+                            if (isSyncing) {
+                                LinearProgressIndicator(
+                                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).height(2.dp),
+                                    color = WangCaiTheme.SagePrimary,
+                                    trackColor = Color.Transparent
+                                )
+                            }
                         }
+                    }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showFabMenu,
+                        enter = fadeIn(tween(durationMillis = 240, easing = LinearOutSlowInEasing)) +
+                            slideInVertically(
+                                initialOffsetY = { it / 8 },
+                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                            ),
+                        exit = fadeOut(tween(durationMillis = 180, easing = FastOutLinearInEasing)) +
+                            slideOutVertically(
+                                targetOffsetY = { it / 8 },
+                                animationSpec = tween(durationMillis = 180, easing = FastOutLinearInEasing)
+                            )
+                    ) {
+                        FanEntrySidePanel(
+                            medications = medsForFan,
+                            snacks = snacksForFan,
+                            selectedDateTime = fanEntryDateTime,
+                            onDateTimeChange = { fanEntryDateTime = it },
+                            onDismiss = { onShowFabMenuChange(false) },
+                            onOpenInput = { mode -> activeFloatingInputMode = mode }
+                        )
                     }
                 }
             }
@@ -260,7 +300,7 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp),
                     contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 96.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     item(key = "calendar_card") {
                         Box(modifier = Modifier.onGloballyPositioned { parentBounds = it.boundsInWindow() }) {
@@ -284,60 +324,67 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
                         }
                     }
 
-                    item(key = "timeline_header") {
-                        TimelineDayHeader(date = selectedDate, records = dailyRecords)
-                    }
-
-                    if (dailyRecords.isEmpty()) {
-                        item(key = "timeline_empty") {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(WangCaiTheme.TimelineCardRadius),
-                                color = WangCaiTheme.CardWhite,
-                                border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                    item(key = "timeline_outer_card") {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
+                            color = WangCaiTheme.CardWhite,
+                            shadowElevation = 0.dp,
+                            border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(WangCaiTheme.OuterCardPadding),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = 24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Icon(
-                                        Icons.Default.Inbox,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(44.dp),
-                                        tint = WangCaiTheme.InkMuted.copy(alpha = 0.5f)
-                                    )
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    Text(
-                                        text = "当天暂无记录，点击右下角 + 增加一条吧",
-                                        fontSize = 12.sp,
-                                        color = WangCaiTheme.InkMuted
-                                    )
+                                TimelineDayHeader(date = selectedDate, records = dailyRecords)
+
+                                if (dailyRecords.isEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 28.dp, horizontal = 16.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Inbox,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(40.dp),
+                                            tint = WangCaiTheme.InkMuted.copy(alpha = 0.5f)
+                                        )
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Text(
+                                            text = "当天暂无记录，点击右下角 + 增加一条吧",
+                                            fontSize = 12.sp,
+                                            color = WangCaiTheme.InkMuted
+                                        )
+                                    }
+                                } else {
+                                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        dailyRecords.forEachIndexed { idx, record ->
+                                            val rowKey = "${record.timestamp}_${record.title}_$idx"
+                                            TimelineRecordCard(
+                                                record = record,
+                                                index = idx,
+                                                isLast = idx == dailyRecords.lastIndex,
+                                                isExpanded = expandedKey == rowKey,
+                                                onToggleExpand = {
+                                                    expandedKey = if (expandedKey == rowKey) null else rowKey
+                                                },
+                                                onEdit = {
+                                                    selectedRecordForAction = record
+                                                    showEditDialog = true
+                                                },
+                                                onDelete = {
+                                                    selectedRecordForAction = record
+                                                    showDeleteConfirmDialog = true
+                                                }
+                                            )
+                                        }
+                                    }
                                 }
                             }
-                        }
-                    } else {
-                        itemsIndexed(
-                            items = dailyRecords,
-                            key = { idx, item -> "${item.timestamp}_${item.title}_$idx" }
-                        ) { idx, record ->
-                            val rowKey = "${record.timestamp}_${record.title}_$idx"
-                            TimelineRecordCard(
-                                record = record,
-                                index = idx,
-                                isLast = idx == dailyRecords.lastIndex,
-                                isExpanded = expandedKey == rowKey,
-                                onToggleExpand = {
-                                    expandedKey = if (expandedKey == rowKey) null else rowKey
-                                },
-                                onEdit = {
-                                    selectedRecordForAction = record
-                                    showEditDialog = true
-                                },
-                                onDelete = {
-                                    selectedRecordForAction = record
-                                    showDeleteConfirmDialog = true
-                                }
-                            )
                         }
                     }
                 }
@@ -467,52 +514,31 @@ fun DashboardScreen(viewModel: PetViewModel, onSupabaseConfigClick: () -> Unit) 
             }
         }
 
-        // 新增3: 悬浮放大展示区 (1.4倍大小，半透明高斯模糊视觉)
-        if (popoverDate != null) {
-            DaySummaryPopover(
-                viewModel = viewModel,
-                date = popoverDate!!,
-                anchorOffset = popoverOffset,
-                anchorSize = popoverSize,
-                parentBounds = parentBounds,
-                layoutOffset = layoutOffset, // 传递布局偏移
-                onDismiss = { popoverDate = null }
+        // 悬浮放大已内置于 CollapsibleCalendarCard 中随选中日期弹性切换
+
+        // 右下角 + 按钮已提升至 MainActivity 与首页/统计胶囊同层级渲染
+
+        if (!isLandscape) {
+            val medsForFan by viewModel.medications.collectAsState()
+            val snacksForFan by viewModel.snacks.collectAsState()
+            FanEntryOverlay(
+                visible = showFabMenu,
+                medications = medsForFan,
+                snacks = snacksForFan,
+                selectedDateTime = fanEntryDateTime,
+                onDateTimeChange = { fanEntryDateTime = it },
+                onDismiss = { onShowFabMenuChange(false) },
+                onOpenInput = { mode ->
+                    activeFloatingInputMode = mode
+                }
             )
         }
-
-        // Floating Multi-Action Button (FAB)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(if (isLandscape) 16.dp else 24.dp)
-        ) {
-            FloatingActionButton(
-                onClick = { showFabMenu = true },
-                shape = CircleShape,
-                containerColor = WangCaiTheme.SagePrimary,
-                contentColor = Color.White
-            ) {
-                Icon(Icons.Default.Add, "增加一条", modifier = Modifier.size(28.dp))
-            }
-        }
-
-        val medsForFan by viewModel.medications.collectAsState()
-        val snacksForFan by viewModel.snacks.collectAsState()
-        FanEntryOverlay(
-            visible = showFabMenu,
-            medications = medsForFan,
-            snacks = snacksForFan,
-            onDismiss = { showFabMenu = false },
-            onOpenInput = { mode ->
-                activeFloatingInputMode = mode
-            }
-        )
 
         activeFloatingInputMode?.let { mode ->
             FloatingInputOverlay(
                 mode = mode,
                 viewModel = viewModel,
-                initialDate = additionInitialDate,
+                initialDate = fanEntryDateTime,
                 onDismiss = { activeFloatingInputMode = null },
                 onTypeCreated = { /* 保持扇形浮层打开以便继续选择刚创建的种类 */ }
             )
@@ -1095,7 +1121,7 @@ fun DayDetailView(viewModel: PetViewModel, date: Calendar) {
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().background(WangCaiTheme.BgApp),
+        modifier = Modifier.fillMaxSize().background(Color.Transparent),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
     ) {

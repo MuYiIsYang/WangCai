@@ -15,15 +15,19 @@ if (keystorePropertiesFile.exists()) {
 
 android {
     namespace = "com.ai.wangcai"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         applicationId = "com.ai.wangcai"
         minSdk = 33
         //noinspection OldTargetApi
         targetSdk = 36
-        versionCode = 32
-        versionName = "3.0.0"
+        versionCode = 310
+        versionName = "3.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

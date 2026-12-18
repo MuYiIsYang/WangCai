@@ -1,6 +1,8 @@
 package com.ai.wangcai.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -11,6 +13,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.ai.wangcai.R
 import com.ai.wangcai.data.*
@@ -159,17 +163,24 @@ fun CollapsibleCalendarCard(
         listOfNotNull(name, age).joinToString(" · ")
     }
 
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val isLandscape = configuration.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
         color = WangCaiTheme.CardWhite,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(WangCaiTheme.OuterCardPadding)
+                .let { if (isLandscape) it.fillMaxHeight() else it }
+                .padding(
+                    horizontal = if (isLandscape) 12.dp else WangCaiTheme.OuterCardPadding,
+                    vertical = if (isLandscape) 8.dp else WangCaiTheme.OuterCardPadding
+                )
         ) {
             // 顶部栏：宠物头像 + 月份切换 + 宠物档案副标题 + 右侧操作区
             Row(
@@ -336,32 +347,32 @@ fun CollapsibleCalendarCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(if (isLandscape) 4.dp else 10.dp))
 
             // 星期表头
-            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            Row(modifier = Modifier.fillMaxWidth().padding(bottom = if (isLandscape) 2.dp else 4.dp)) {
                 listOf("日", "一", "二", "三", "四", "五", "六").forEach { day ->
                     Text(
                         text = day,
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
-                        fontSize = 11.sp,
+                        fontSize = if (isLandscape) 10.sp else 11.sp,
                         fontWeight = FontWeight.Medium,
                         color = WangCaiTheme.InkMuted
                     )
                 }
             }
 
-            // 日历网格 + Spring 平滑滑行高亮框（常驻完整月历展开）
-            val rowHeight = 56.dp
-            val rowGap = 3.dp
-            val gridHeight = (rowHeight * weekRows.size) + (rowGap * (weekRows.size - 1).coerceAtLeast(0))
+            // 日历网格 + Spring 平滑滑行高亮框 + 默认悬浮放大当前选中日期卡片
+            val rowGap = if (isLandscape) 2.dp else 3.dp
+            val rowCount = weekRows.size.coerceAtLeast(1)
+            val portraitGridHeight = (56.dp * rowCount) + (rowGap * (rowCount - 1).coerceAtLeast(0))
 
             var dragAccum by remember { mutableFloatStateOf(0f) }
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(gridHeight)
+                    .let { if (isLandscape) it.weight(1f) else it.height(portraitGridHeight) }
                     .clip(RoundedCornerShape(14.dp))
                     .pointerInput(currentMonthMillis) {
                         detectHorizontalDragGestures(
@@ -384,6 +395,14 @@ fun CollapsibleCalendarCard(
                     }
             ) {
                 val cellWidth = maxWidth / 7f
+                val rowHeight = if (isLandscape) {
+                    ((maxHeight - rowGap * (rowCount - 1).coerceAtLeast(0)) / rowCount).coerceAtLeast(36.dp)
+                } else {
+                    56.dp
+                }
+                val actualGridHeight = (rowHeight * rowCount) + (rowGap * (rowCount - 1).coerceAtLeast(0))
+                val isCompactCell = rowHeight < 50.dp || cellWidth < 42.dp
+
                 val highlightX by animateDpAsState(
                     targetValue = cellWidth * selectedColIndex,
                     animationSpec = WangCaiTheme.CalendarHighlightSpring,
@@ -427,7 +446,7 @@ fun CollapsibleCalendarCard(
                                     modifier = Modifier
                                         .weight(1f)
                                         .fillMaxHeight()
-                                        .padding(1.5.dp),
+                                        .padding(if (isCompactCell) 1.dp else 1.5.dp),
                                     contentAlignment = Alignment.TopCenter
                                 ) {
                                     if (date != null) {
@@ -458,10 +477,16 @@ fun CollapsibleCalendarCard(
                                                     interactionSource = remember { MutableInteractionSource() },
                                                     indication = null
                                                 ) {
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     onDateSelected(date)
                                                     onDateClicked(date, cellOffset, cellSize)
                                                 }
-                                                .padding(top = 4.dp, bottom = 2.dp, start = 2.dp, end = 2.dp)
+                                                .padding(
+                                                    top = if (isCompactCell) 1.5.dp else 4.dp,
+                                                    bottom = if (isCompactCell) 1.dp else 2.dp,
+                                                    start = 1.dp,
+                                                    end = 1.dp
+                                                )
                                         ) {
                                             val isBday = isBirthday(date, petProfile?.birthday)
                                             val age = if (isBday) calculateAge(petProfile?.birthday, date) else 0
@@ -469,16 +494,17 @@ fun CollapsibleCalendarCard(
                                             if (isBday) {
                                                 Text(
                                                     text = "🎂$age",
-                                                    fontSize = 10.sp,
+                                                    fontSize = if (isCompactCell) 8.5.sp else 10.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = if (isSelected) WangCaiTheme.SageDark else WangCaiTheme.FoodAmber,
                                                     style = LocalTextStyle.current.tnum(),
-                                                    lineHeight = 13.sp
+                                                    lineHeight = if (isCompactCell) 9.5.sp else 13.sp,
+                                                    maxLines = 1
                                                 )
                                             } else {
                                                 Text(
                                                     text = date.get(Calendar.DAY_OF_MONTH).toString(),
-                                                    fontSize = 12.sp,
+                                                    fontSize = if (isCompactCell) 9.5.sp else 12.sp,
                                                     fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
                                                     color = when {
                                                         isSelected -> WangCaiTheme.SageDark
@@ -486,44 +512,50 @@ fun CollapsibleCalendarCard(
                                                         else -> WangCaiTheme.InkPrimary
                                                     },
                                                     style = LocalTextStyle.current.tnum(),
-                                                    lineHeight = 14.sp
+                                                    lineHeight = if (isCompactCell) 10.sp else 14.sp,
+                                                    maxLines = 1
                                                 )
                                             }
 
-                                            Spacer(modifier = Modifier.height(2.dp))
+                                            if (!isCompactCell) Spacer(modifier = Modifier.height(2.dp))
 
                                             if (totalFood > 0) {
                                                 Text(
                                                     text = "${"%.0f".format(totalFood)}g",
-                                                    fontSize = 8.5.sp,
+                                                    fontSize = if (isCompactCell) 7.5.sp else 8.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = WangCaiTheme.FoodAmber,
                                                     style = LocalTextStyle.current.tnum(),
                                                     maxLines = 1,
-                                                    lineHeight = 10.sp
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Clip,
+                                                    lineHeight = if (isCompactCell) 8.5.sp else 10.sp
                                                 )
                                             }
                                             if (totalWater > 0) {
                                                 Text(
                                                     text = "${"%.0f".format(totalWater)}ml",
-                                                    fontSize = 8.5.sp,
+                                                    fontSize = if (isCompactCell) 7.5.sp else 8.5.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = WangCaiTheme.WaterBlue,
                                                     style = LocalTextStyle.current.tnum(),
                                                     maxLines = 1,
-                                                    lineHeight = 10.sp
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Clip,
+                                                    lineHeight = if (isCompactCell) 8.5.sp else 10.sp
                                                 )
                                             }
                                             if (totalPoop > 0 || totalPee > 0) {
-                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Spacer(modifier = Modifier.height(if (isCompactCell) 1.dp else 2.dp))
                                                 Row(
-                                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(if (isCompactCell) 1.5.dp else 2.dp),
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
+                                                    val dotSize = if (isCompactCell) 3.8.dp else 4.5.dp
                                                     repeat(totalPoop.coerceAtMost(3)) {
                                                         Box(
                                                             modifier = Modifier
-                                                                .size(4.5.dp)
+                                                                .size(dotSize)
                                                                 .clip(CircleShape)
                                                                 .background(WangCaiTheme.PoopBrown)
                                                         )
@@ -531,7 +563,7 @@ fun CollapsibleCalendarCard(
                                                     repeat(totalPee.coerceAtMost(3)) {
                                                         Box(
                                                             modifier = Modifier
-                                                                .size(4.5.dp)
+                                                                .size(dotSize)
                                                                 .clip(CircleShape)
                                                                 .background(WangCaiTheme.PeeBlue)
                                                         )
@@ -539,6 +571,128 @@ fun CollapsibleCalendarCard(
                                                 }
                                             }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 默认开启的选中日期悬浮放大卡片（点其他日期直接弹性切换过去，不遮挡点击）
+                if (hasSelectedInMonth) {
+                    val popWidth = (cellWidth * 1.44f).coerceIn(70.dp, 94.dp)
+                    val popHeight = (rowHeight * 1.85f).coerceIn(88.dp, 108.dp)
+                    val targetPopX = (cellWidth * selectedColIndex + cellWidth / 2f - popWidth / 2f)
+                        .coerceIn(0.dp, (maxWidth - popWidth).coerceAtLeast(0.dp))
+                    val targetPopY = ((rowHeight + rowGap) * selectedRowIndex + rowHeight / 2f - popHeight / 2f)
+                        .coerceIn(0.dp, (actualGridHeight - popHeight).coerceAtLeast(0.dp))
+
+                    val animPopX by animateDpAsState(
+                        targetValue = targetPopX,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                        label = "magnifiedPopX"
+                    )
+                    val animPopY by animateDpAsState(
+                        targetValue = targetPopY,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                        label = "magnifiedPopY"
+                    )
+
+                    val selFood = foodLogs
+                        .filter { isSameDay(it.timestamp, selectedDate) && it.type == ConsumptionType.EAT }
+                        .sumOf { -it.amount.toDouble() }
+                    val selWater = waterLogs
+                        .filter { isSameDay(it.timestamp, selectedDate) && it.type == ConsumptionType.EAT }
+                        .sumOf { -it.amount.toDouble() }
+                    val selPoop = excretionLogs.count { isSameDay(it.timestamp, selectedDate) && it.type == ExcretionType.POOP }
+                    val selPee = excretionLogs.count { isSameDay(it.timestamp, selectedDate) && it.type == ExcretionType.PEE }
+                    val selIsBday = isBirthday(selectedDate, petProfile?.birthday)
+                    val selAge = if (selIsBday) calculateAge(petProfile?.birthday, selectedDate) else 0
+
+                    Surface(
+                        modifier = Modifier
+                            .zIndex(5f)
+                            .offset(x = animPopX, y = animPopY)
+                            .width(popWidth)
+                            .height(popHeight),
+                        shape = RoundedCornerShape(14.dp),
+                        color = WangCaiTheme.CardWhite,
+                        shadowElevation = 0.dp,
+                        border = BorderStroke(1.2.dp, WangCaiTheme.SagePrimary.copy(alpha = 0.35f))
+                    ) {
+                        AnimatedContent(
+                            targetState = selectedDate.timeInMillis,
+                            transitionSpec = {
+                                fadeIn(tween(180)) togetherWith fadeOut(tween(120)) using SizeTransform(clip = false)
+                            },
+                            label = "magnifiedContent"
+                        ) { _ ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(horizontal = 5.dp, vertical = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(WangCaiTheme.SageSoft)
+                                        .padding(horizontal = 7.dp, vertical = 1.5.dp)
+                                ) {
+                                    Text(
+                                        text = if (selIsBday) "🎂$selAge"
+                                        else SimpleDateFormat("MM/dd", Locale.CHINA).format(selectedDate.time),
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = WangCaiTheme.SageDark,
+                                        style = LocalTextStyle.current.tnum(),
+                                        maxLines = 1
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(2.dp))
+
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    if (selFood > 0) {
+                                        MagnifiedMetricRow(
+                                            resId = R.drawable.ic_food,
+                                            text = "${"%.0f".format(selFood)}g",
+                                            color = WangCaiTheme.FoodAmber
+                                        )
+                                    }
+                                    if (selWater > 0) {
+                                        MagnifiedMetricRow(
+                                            resId = R.drawable.ic_water,
+                                            text = "${"%.0f".format(selWater)}ml",
+                                            color = WangCaiTheme.WaterBlue
+                                        )
+                                    }
+                                    if (selPoop > 0) {
+                                        MagnifiedMetricRow(
+                                            resId = R.drawable.ic_poop,
+                                            text = "拉${selPoop}次",
+                                            color = WangCaiTheme.PoopBrown
+                                        )
+                                    }
+                                    if (selPee > 0) {
+                                        MagnifiedMetricRow(
+                                            resId = R.drawable.ic_pee,
+                                            text = "撒${selPee}次",
+                                            color = WangCaiTheme.PeeBlue
+                                        )
+                                    }
+                                    if (selFood <= 0 && selWater <= 0 && selPoop == 0 && selPee == 0) {
+                                        Text(
+                                            text = "暂无记录",
+                                            fontSize = 8.5.sp,
+                                            color = WangCaiTheme.InkMuted,
+                                            textAlign = TextAlign.Center,
+                                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                                        )
                                     }
                                 }
                             }
@@ -593,6 +747,36 @@ fun CollapsibleCalendarCard(
     }
 }
 
+@Composable
+private fun MagnifiedMetricRow(
+    resId: Int,
+    text: String,
+    color: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Image(
+            painter = painterResource(resId),
+            contentDescription = null,
+            modifier = Modifier.size(9.dp),
+            contentScale = ContentScale.Fit
+        )
+        Spacer(modifier = Modifier.width(3.dp))
+        Text(
+            text = text,
+            fontSize = 8.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = color,
+            style = LocalTextStyle.current.tnum(),
+            maxLines = 1,
+            lineHeight = 10.sp
+        )
+    }
+}
+
 /**
  * 旅行时间轴头部（日期标题 + 当日吃吃/喝喝汇总 + 记录条数胶囊）
  */
@@ -618,7 +802,7 @@ fun TimelineDayHeader(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -765,7 +949,7 @@ fun TimelineRecordCard(
                 .clip(cardShape)
                 .clickable { onToggleExpand() },
             shape = cardShape,
-            color = WangCaiTheme.CardWhite,
+            color = WangCaiTheme.BgApp,
             shadowElevation = 0.dp,
             border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
         ) {

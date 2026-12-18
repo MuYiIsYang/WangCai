@@ -1,5 +1,6 @@
 package com.ai.wangcai.ui
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,8 +13,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Close
@@ -26,6 +29,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -66,8 +70,8 @@ private data class InputMeta(
 )
 
 private fun resolveInputMeta(mode: FloatingInputMode): InputMeta = when (mode) {
-    FloatingInputMode.Food -> InputMeta("吃吃 / 添加饮食", WangCaiTheme.FoodAmber, "g", R.drawable.ic_food, true)
-    FloatingInputMode.Water -> InputMeta("喝喝 / 添加饮水", WangCaiTheme.WaterBlue, "ml", R.drawable.ic_water, true)
+    FloatingInputMode.Food -> InputMeta("吃吃", WangCaiTheme.FoodAmber, "g", R.drawable.ic_food, true)
+    FloatingInputMode.Water -> InputMeta("喝喝", WangCaiTheme.WaterBlue, "ml", R.drawable.ic_water, true)
     FloatingInputMode.Weight -> InputMeta("体重记录", WangCaiTheme.WeightIndigo, "kg", R.drawable.ic_weight, true)
     is FloatingInputMode.Medication -> InputMeta("用药 · ${mode.medication.name}", resolveMedicationColor(mode.medication.name), mode.medication.unit, resolveMedicationIconRes(mode.medication.name), true)
     is FloatingInputMode.Snack -> InputMeta("零食 · ${mode.snack.name}", WangCaiTheme.SnackApricot, mode.snack.unit, resolveSnackIconRes(mode.snack.name), true)
@@ -99,6 +103,8 @@ fun FloatingInputOverlay(
 ) {
     val meta = remember(mode) { resolveInputMeta(mode) }
     val haptic = LocalHapticFeedback.current
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
     var selectedDateTime by remember(mode) { mutableStateOf(initialDate.clone() as Calendar) }
     var showDateTimePicker by remember { mutableStateOf(false) }
@@ -145,35 +151,60 @@ fun FloatingInputOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0x5C1F2623))
+                .background(Color(0x521F2623))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
                 ) { onDismiss() },
-            contentAlignment = Alignment.Center
+            contentAlignment = if (isLandscape) Alignment.CenterEnd else Alignment.Center
         ) {
-            AnimatedVisibility(
-                visible = true,
-                enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = WangCaiTheme.studioSpring()),
-                exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f)
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .widthIn(max = 368.dp)
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { /* 拦截卡片内点击，不触发遮罩关闭 */ },
-                    shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
-                    color = WangCaiTheme.CardWhite,
-                    shadowElevation = 12.dp,
-                    border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                if (isLandscape) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Box(
+                    modifier = if (isLandscape) {
+                        Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = WangCaiTheme.studioSpring()),
+                        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.94f)
                     ) {
+                        Surface(
+                            modifier = Modifier
+                                .then(
+                                    if (isLandscape) Modifier.fillMaxWidth()
+                                    else Modifier.fillMaxWidth(0.9f).widthIn(max = 368.dp)
+                                )
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) { /* 拦截卡片内点击，不触发遮罩关闭 */ },
+                            shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
+                            color = WangCaiTheme.CardWhite,
+                            shadowElevation = 0.dp,
+                            border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(
+                                        horizontal = if (isLandscape) 12.dp else 18.dp,
+                                        vertical = if (isLandscape) 10.dp else 18.dp
+                                    ),
+                                verticalArrangement = Arrangement.spacedBy(if (isLandscape) 6.dp else 12.dp)
+                            ) {
                         // 1. 头部：图标 + 标题 + 吃喝未空/空碗切换 + 关闭按钮
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -213,29 +244,25 @@ fun FloatingInputOverlay(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (mode == FloatingInputMode.Food || mode == FloatingInputMode.Water) {
+                                    val tareLabel = if (tareWeight > 0f) {
+                                        val tareStr = if (tareWeight % 1f == 0f) "${tareWeight.toInt()}" else "%.1f".format(tareWeight)
+                                        "碗重 ${tareStr}g"
+                                    } else {
+                                        "设置碗重"
+                                    }
                                     Surface(
                                         shape = RoundedCornerShape(10.dp),
-                                        color = WangCaiTheme.SurfaceSubtle
+                                        color = meta.accent.copy(alpha = 0.12f),
+                                        modifier = Modifier.clickable { showTareEditDialog = true }
                                     ) {
-                                        Row(modifier = Modifier.padding(2.dp)) {
-                                            listOf(false to "未空", true to "空碗").forEach { (emptyFlag, label) ->
-                                                val selected = isFromEmpty == emptyFlag
-                                                Box(
-                                                    modifier = Modifier
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(if (selected) WangCaiTheme.CardWhite else Color.Transparent)
-                                                        .clickable { isFromEmpty = emptyFlag }
-                                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = label,
-                                                        fontSize = 11.sp,
-                                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                        color = if (selected) meta.accent else WangCaiTheme.InkMuted
-                                                    )
-                                                }
-                                            }
-                                        }
+                                        Text(
+                                            text = tareLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = meta.accent,
+                                            style = LocalTextStyle.current.tnum(),
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                        )
                                     }
                                 }
 
@@ -269,7 +296,10 @@ fun FloatingInputOverlay(
                                     .clickable { showDateTimePicker = true }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    modifier = Modifier.padding(
+                                        horizontal = 12.dp,
+                                        vertical = if (isLandscape) 6.dp else 9.dp
+                                    ),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -304,47 +334,51 @@ fun FloatingInputOverlay(
                         // 3. 按类型展示主体输入区
                         when {
                             meta.isNumeric -> {
-                                // 吃吃/喝喝实时基准与差值提示
+                                // 吃吃/喝喝实时基准与差值（仅计算结果使用彩色放大胶囊）
                                 if (mode == FloatingInputMode.Food || mode == FloatingInputMode.Water) {
                                     val unit = meta.unit
                                     val fmt: (Float) -> String = { v ->
                                         if (v % 1f == 0f) "${v.toInt()}" else "%.1f".format(v)
                                     }
                                     val typedGross = numericInput.toFloatOrNull()
-                                    val hintText = if (typedGross != null) {
+                                    val resultBadge = if (typedGross != null) {
                                         val diff = ((typedGross - baseGross) * 10f).roundToInt() / 10f
                                         when {
-                                            diff > 0f -> "基准 ${fmt(baseGross)}$unit → 将记录 +${fmt(diff)}$unit"
-                                            diff < 0f -> "基准 ${fmt(baseGross)}$unit → 将记录 减少${fmt(abs(diff))}$unit"
-                                            else -> "基准 ${fmt(baseGross)}$unit → 数值无变化"
+                                            diff > 0f -> "记录 +${fmt(diff)}$unit"
+                                            diff < 0f -> "记录 减少${fmt(abs(diff))}$unit"
+                                            else -> "无变化"
                                         }
                                     } else {
-                                        val modeName = if (isFromEmpty) "空碗皮重" else "上次称重"
-                                        "当前$modeName：${fmt(baseGross)}$unit（皮重 ${fmt(tareWeight)}$unit）"
+                                        "等待输入"
                                     }
+                                    val baseLabel = if (isFromEmpty) "空碗基准" else "基准"
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
-                                            text = hintText,
-                                            fontSize = 11.sp,
+                                            text = "$baseLabel ${fmt(baseGross)}$unit  →  ",
+                                            fontSize = if (isLandscape) 12.sp else 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
                                             color = WangCaiTheme.InkSecondary,
-                                            style = LocalTextStyle.current.tnum(),
-                                            modifier = Modifier.weight(1f)
+                                            style = LocalTextStyle.current.tnum()
                                         )
                                         Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = WangCaiTheme.SageSoft,
-                                            modifier = Modifier.clickable { showTareEditDialog = true }
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = meta.accent.copy(alpha = 0.16f),
+                                            border = BorderStroke(1.dp, meta.accent.copy(alpha = 0.35f))
                                         ) {
                                             Text(
-                                                text = "设置碗重",
-                                                fontSize = 10.5.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = WangCaiTheme.SageDark,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                text = resultBadge,
+                                                fontSize = if (isLandscape) 13.5.sp else 15.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = meta.accent,
+                                                style = LocalTextStyle.current.tnum(),
+                                                modifier = Modifier.padding(
+                                                    horizontal = 10.dp,
+                                                    vertical = if (isLandscape) 3.dp else 5.dp
+                                                )
                                             )
                                         }
                                     }
@@ -360,20 +394,23 @@ fun FloatingInputOverlay(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            .padding(
+                                                horizontal = 14.dp,
+                                                vertical = if (isLandscape) 6.dp else 12.dp
+                                            ),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Text(
                                             text = numericInput.ifEmpty { "0" },
-                                            fontSize = 28.sp,
+                                            fontSize = if (isLandscape) 22.sp else 28.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = if (numericInput.isEmpty()) WangCaiTheme.InkMuted else WangCaiTheme.InkPrimary,
                                             style = LocalTextStyle.current.tnum()
                                         )
                                         Text(
                                             text = meta.unit,
-                                            fontSize = 14.sp,
+                                            fontSize = if (isLandscape) 12.sp else 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = meta.accent
                                         )
@@ -393,6 +430,7 @@ fun FloatingInputOverlay(
 
                                 // 定制九键数字键盘
                                 NineKeyNumpad(
+                                    isCompact = isLandscape,
                                     onKey = { key ->
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         numericInput = applyNineKeyInput(numericInput, key)
@@ -408,25 +446,96 @@ fun FloatingInputOverlay(
                                     }
                                 )
 
-                                Button(
-                                    onClick = {
-                                        val valFloat = parsed ?: return@Button
-                                        when (mode) {
-                                            FloatingInputMode.Food -> viewModel.recordConsumption(valFloat, BowlType.FOOD, isFromEmpty, null, selectedDateTime)
-                                            FloatingInputMode.Water -> viewModel.recordConsumption(valFloat, BowlType.WATER, isFromEmpty, null, selectedDateTime)
-                                            FloatingInputMode.Weight -> viewModel.addWeightLog(valFloat, weightNote.ifBlank { null }, selectedDateTime)
-                                            is FloatingInputMode.Medication -> viewModel.addMedicationLog(mode.medication.id, valFloat, selectedDateTime)
-                                            is FloatingInputMode.Snack -> viewModel.addSnackLog(mode.snack.id, valFloat, selectedDateTime)
-                                            else -> {}
+                                if (mode == FloatingInputMode.Food || mode == FloatingInputMode.Water) {
+                                    val actionHeight = if (isLandscape) 38.dp else 46.dp
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        val notEmptySelected = !isFromEmpty
+                                        Surface(
+                                            modifier = Modifier
+                                                .height(actionHeight)
+                                                .clickable { isFromEmpty = false },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (notEmptySelected) meta.accent.copy(alpha = 0.16f) else WangCaiTheme.SurfaceSubtle,
+                                            border = if (notEmptySelected) BorderStroke(1.2.dp, meta.accent) else null
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "未空",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (notEmptySelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (notEmptySelected) meta.accent else WangCaiTheme.InkMuted
+                                                )
+                                            }
                                         }
-                                        onDismiss()
-                                    },
-                                    enabled = canSubmit,
-                                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                                    shape = RoundedCornerShape(14.dp),
-                                    colors = ButtonDefaults.buttonColors(containerColor = meta.accent)
-                                ) {
-                                    Text("确认记录", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+
+                                        Button(
+                                            onClick = {
+                                                val valFloat = parsed ?: return@Button
+                                                if (mode == FloatingInputMode.Food) {
+                                                    viewModel.recordConsumption(valFloat, BowlType.FOOD, isFromEmpty, null, selectedDateTime)
+                                                } else {
+                                                    viewModel.recordConsumption(valFloat, BowlType.WATER, isFromEmpty, null, selectedDateTime)
+                                                }
+                                                onDismiss()
+                                            },
+                                            enabled = canSubmit,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(actionHeight),
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = ButtonDefaults.buttonColors(containerColor = meta.accent)
+                                        ) {
+                                            Text("确认记录", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        }
+
+                                        val emptySelected = isFromEmpty
+                                        Surface(
+                                            modifier = Modifier
+                                                .height(actionHeight)
+                                                .clickable { isFromEmpty = true },
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = if (emptySelected) meta.accent.copy(alpha = 0.16f) else WangCaiTheme.SurfaceSubtle,
+                                            border = if (emptySelected) BorderStroke(1.2.dp, meta.accent) else null
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 14.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "空碗",
+                                                    fontSize = 13.sp,
+                                                    fontWeight = if (emptySelected) FontWeight.Bold else FontWeight.Medium,
+                                                    color = if (emptySelected) meta.accent else WangCaiTheme.InkMuted
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Button(
+                                        onClick = {
+                                            val valFloat = parsed ?: return@Button
+                                            when (mode) {
+                                                FloatingInputMode.Weight -> viewModel.addWeightLog(valFloat, weightNote.ifBlank { null }, selectedDateTime)
+                                                is FloatingInputMode.Medication -> viewModel.addMedicationLog(mode.medication.id, valFloat, selectedDateTime)
+                                                is FloatingInputMode.Snack -> viewModel.addSnackLog(mode.snack.id, valFloat, selectedDateTime)
+                                                else -> {}
+                                            }
+                                            onDismiss()
+                                        },
+                                        enabled = canSubmit,
+                                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = ButtonDefaults.buttonColors(containerColor = meta.accent)
+                                    ) {
+                                        Text("确认记录", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    }
                                 }
                             }
 
@@ -516,6 +625,8 @@ fun FloatingInputOverlay(
                 }
             }
         }
+        }
+    }
     }
 
     if (showDateTimePicker) {
@@ -602,26 +713,28 @@ private fun applyNineKeyInput(current: String, key: String): String {
 }
 
 @Composable
-private fun NineKeyNumpad(onKey: (String) -> Unit) {
+private fun NineKeyNumpad(isCompact: Boolean = false, onKey: (String) -> Unit) {
     val rows = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
         listOf("7", "8", "9"),
         listOf(".", "0", "DEL")
     )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val gap = if (isCompact) 4.dp else 8.dp
+    val keyHeight = if (isCompact) 34.dp else 46.dp
+    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         rows.forEach { row ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(gap)
             ) {
                 row.forEach { key ->
                     val isDel = key == "DEL"
                     Surface(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp),
-                        shape = RoundedCornerShape(12.dp),
+                            .height(keyHeight),
+                        shape = RoundedCornerShape(if (isCompact) 10.dp else 12.dp),
                         color = if (isDel) WangCaiTheme.SageSoft else WangCaiTheme.SurfaceSubtleAlt,
                         onClick = { onKey(key) }
                     ) {
@@ -631,12 +744,12 @@ private fun NineKeyNumpad(onKey: (String) -> Unit) {
                                     imageVector = Icons.AutoMirrored.Filled.Backspace,
                                     contentDescription = "删除",
                                     tint = WangCaiTheme.SageDark,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(if (isCompact) 16.dp else 18.dp)
                                 )
                             } else {
                                 Text(
                                     text = key,
-                                    fontSize = 18.sp,
+                                    fontSize = if (isCompact) 15.sp else 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = WangCaiTheme.InkPrimary,
                                     textAlign = TextAlign.Center,

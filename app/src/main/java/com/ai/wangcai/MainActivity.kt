@@ -7,14 +7,39 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.*
@@ -22,11 +47,16 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -93,6 +123,21 @@ class MainActivity : ComponentActivity() {
                 var currentTab by rememberSaveable { mutableIntStateOf(0) }
                 var dashboardKey by rememberSaveable { mutableLongStateOf(0L) }
                 var showSupabaseManager by rememberSaveable { mutableStateOf(false) }
+                var showAddEntry by rememberSaveable { mutableStateOf(false) }
+                val haptic = LocalHapticFeedback.current
+                val pagerState = rememberPagerState(initialPage = currentTab) { 2 }
+
+                LaunchedEffect(currentTab) {
+                    if (pagerState.currentPage != currentTab) {
+                        pagerState.animateScrollToPage(
+                            page = currentTab,
+                            animationSpec = spring(
+                                dampingRatio = 0.66f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )
+                    }
+                }
 
                 // 全局 Supabase 配置弹窗状态
                 var showSupabaseConfigDialog by rememberSaveable { mutableStateOf(false) }
@@ -122,104 +167,253 @@ class MainActivity : ComponentActivity() {
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
                     containerColor = colorBackground,
-                    contentColor = Color.Black,
-                    bottomBar = {
-                        if (!isLandscape && !showSupabaseManager) {
-                            NavigationBar(containerColor = com.ai.wangcai.ui.WangCaiTheme.CardWhite) {
-                                NavigationBarItem(
-                                    selected = currentTab == 0,
-                                    onClick = { 
-                                        if (currentTab == 0) dashboardKey = System.currentTimeMillis()
-                                        currentTab = 0 
-                                    },
-                                    icon = { Icon(Icons.Default.Home, null) },
-                                    label = { Text("首页") },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colorDeep,
-                                        selectedTextColor = colorDeep,
-                                        unselectedIconColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
-                                        unselectedTextColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
-                                        indicatorColor = colorLight
-                                    )
-                                )
-                                NavigationBarItem(
-                                    selected = currentTab == 1,
-                                    onClick = { currentTab = 1 },
-                                    icon = { Icon(Icons.Default.BarChart, null) },
-                                    label = { Text("统计") },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = colorDeep,
-                                        selectedTextColor = colorDeep,
-                                        unselectedIconColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
-                                        unselectedTextColor = com.ai.wangcai.ui.WangCaiTheme.InkMuted,
-                                        indicatorColor = colorLight
-                                    )
-                                )
-                            }
-                        }
-                    }
+                    contentColor = Color.Black
                 ) { innerPadding ->
-                    Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-                        // 主内容区
-                        Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                            if (showSupabaseManager) {
-                                SupabaseManagerScreen(viewModel)
-                            } else {
-                                when(currentTab) {
-                                    0 -> key(currentTab, dashboardKey) { 
-                                        DashboardScreen(
-                                            viewModel = viewModel, 
-                                            onSupabaseConfigClick = { showSupabaseConfigDialog = true }
-                                        ) 
+                    Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            // 主内容区（保留双页实例，切换首页/统计页带物理弹簧滑动）
+                            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                if (showSupabaseManager) {
+                                    SupabaseManagerScreen(viewModel)
+                                } else if (isLandscape) {
+                                    VerticalPager(
+                                        state = pagerState,
+                                        beyondViewportPageCount = 1,
+                                        userScrollEnabled = false,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { page ->
+                                        when (page) {
+                                            0 -> key(dashboardKey) {
+                                                DashboardScreen(
+                                                    viewModel = viewModel,
+                                                    showFabMenu = showAddEntry,
+                                                    onShowFabMenuChange = { showAddEntry = it },
+                                                    onSupabaseConfigClick = { showSupabaseConfigDialog = true }
+                                                )
+                                            }
+                                            else -> StatsScreen(viewModel)
+                                        }
                                     }
-                                    1 -> StatsScreen(viewModel)
+                                } else {
+                                    HorizontalPager(
+                                        state = pagerState,
+                                        beyondViewportPageCount = 1,
+                                        userScrollEnabled = false,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { page ->
+                                        when (page) {
+                                            0 -> key(dashboardKey) {
+                                                DashboardScreen(
+                                                    viewModel = viewModel,
+                                                    showFabMenu = showAddEntry,
+                                                    onShowFabMenuChange = { showAddEntry = it },
+                                                    onSupabaseConfigClick = { showSupabaseConfigDialog = true }
+                                                )
+                                            }
+                                            else -> StatsScreen(viewModel)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 横屏下：右侧独立悬浮胶囊列常驻占位（点击 + 时不收缩占位空间，仅让 + 按钮消失）
+                            if (isLandscape && !showSupabaseManager) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .padding(end = 10.dp, bottom = 14.dp)
+                                ) {
+                                    Column(
+                                        modifier = Modifier.align(Alignment.Center),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        FloatingNavCapsule(
+                                            label = "首页",
+                                            icon = Icons.Default.Home,
+                                            selected = currentTab == 0,
+                                            activeBg = colorLight,
+                                            activeInk = colorDeep,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                if (currentTab == 0) dashboardKey = System.currentTimeMillis()
+                                                currentTab = 0
+                                            }
+                                        )
+                                        FloatingNavCapsule(
+                                            label = "统计",
+                                            icon = Icons.Default.BarChart,
+                                            selected = currentTab == 1,
+                                            activeBg = colorLight,
+                                            activeInk = colorDeep,
+                                            onClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                showAddEntry = false
+                                                currentTab = 1
+                                            }
+                                        )
+                                    }
+
+                                    // 横屏：与首页/统计同层级的 + 按钮（保留占位，仅选中首页且未展开增加卡片时显示）
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .size(50.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        androidx.compose.animation.AnimatedVisibility(
+                                            visible = currentTab == 0 && !showAddEntry,
+                                            enter = fadeIn(tween(180)) + scaleIn(
+                                                initialScale = 0.8f,
+                                                animationSpec = com.ai.wangcai.ui.WangCaiTheme.studioSpring()
+                                            ),
+                                            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f)
+                                        ) {
+                                            FloatingActionButton(
+                                                onClick = { showAddEntry = true },
+                                                shape = CircleShape,
+                                                containerColor = colorDeep,
+                                                contentColor = Color.White,
+                                                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
+                                                modifier = Modifier.size(50.dp)
+                                            ) {
+                                                Icon(Icons.Default.Add, "增加一条", modifier = Modifier.size(26.dp))
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                        
-                        // 横屏下的右侧纵向导航
-                        if (isLandscape && !showSupabaseManager) {
-                            NavigationRail(
-                                containerColor = Color.White,
-                                modifier = Modifier.fillMaxHeight(),
-                                header = {
-                                    Image(
-                                        painter = painterResource(id = R.drawable.logo),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(40.dp).padding(vertical = 8.dp)
-                                    )
-                                }
+
+                        // 竖屏：两个独立的底部悬浮胶囊（打开增加卡片时隐藏，避免遮挡滑动卡片）
+                        AnimatedVisibility(
+                            visible = !isLandscape && !showSupabaseManager && !showAddEntry,
+                            enter = fadeIn(tween(180)) + slideInVertically(initialOffsetY = { it / 2 }, animationSpec = com.ai.wangcai.ui.WangCaiTheme.studioSpring()),
+                            exit = fadeOut(tween(140)) + slideOutVertically(targetOffsetY = { it / 2 }),
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(bottom = 14.dp)
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                NavigationRailItem(
+                                FloatingNavCapsule(
+                                    label = "首页",
+                                    icon = Icons.Default.Home,
                                     selected = currentTab == 0,
-                                    onClick = { 
+                                    activeBg = colorLight,
+                                    activeInk = colorDeep,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         if (currentTab == 0) dashboardKey = System.currentTimeMillis()
-                                        currentTab = 0 
-                                    },
-                                    icon = { Icon(Icons.Default.Home, null) },
-                                    label = { Text("首页") },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = colorDeep,
-                                        selectedTextColor = colorDeep,
-                                        indicatorColor = colorLight.copy(alpha = 0.3f)
-                                    )
+                                        currentTab = 0
+                                    }
                                 )
-                                NavigationRailItem(
+                                FloatingNavCapsule(
+                                    label = "统计",
+                                    icon = Icons.Default.BarChart,
                                     selected = currentTab == 1,
-                                    onClick = { currentTab = 1 },
-                                    icon = { Icon(Icons.Default.BarChart, null) },
-                                    label = { Text("统计") },
-                                    colors = NavigationRailItemDefaults.colors(
-                                        selectedIconColor = colorDeep,
-                                        selectedTextColor = colorDeep,
-                                        indicatorColor = colorLight.copy(alpha = 0.3f)
-                                    )
+                                    activeBg = colorLight,
+                                    activeInk = colorDeep,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        showAddEntry = false
+                                        currentTab = 1
+                                    }
                                 )
+                            }
+                        }
+
+                        // 竖屏：与首页/统计同层级的右下角 + 按钮（选中首页显示，选中统计或弹出滑动卡片时隐藏）
+                        AnimatedVisibility(
+                            visible = !isLandscape && !showSupabaseManager && currentTab == 0 && !showAddEntry,
+                            enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.8f, animationSpec = com.ai.wangcai.ui.WangCaiTheme.studioSpring()),
+                            exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.8f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 18.dp, bottom = 14.dp)
+                        ) {
+                            FloatingActionButton(
+                                onClick = { showAddEntry = true },
+                                shape = CircleShape,
+                                containerColor = colorDeep,
+                                contentColor = Color.White,
+                                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp)
+                            ) {
+                                Icon(Icons.Default.Add, "增加一条", modifier = Modifier.size(28.dp))
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavCapsule(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    activeBg: Color,
+    activeInk: Color,
+    onClick: () -> Unit
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 0.96f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "navCapsuleScale"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) activeBg else com.ai.wangcai.ui.WangCaiTheme.CardWhite,
+        animationSpec = tween(durationMillis = 200),
+        label = "navCapsuleBg"
+    )
+    val inkColor by animateColorAsState(
+        targetValue = if (selected) com.ai.wangcai.ui.WangCaiTheme.SageDark else com.ai.wangcai.ui.WangCaiTheme.InkMuted,
+        animationSpec = tween(durationMillis = 200),
+        label = "navCapsuleInk"
+    )
+    val borderColor = if (selected) activeInk.copy(alpha = 0.28f) else com.ai.wangcai.ui.WangCaiTheme.HairlineBorder
+
+    Surface(
+        modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        shape = CircleShape,
+        color = bgColor,
+        shadowElevation = 0.dp,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = if (selected) activeInk else inkColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                color = inkColor
+            )
         }
     }
 }

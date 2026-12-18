@@ -103,7 +103,7 @@ fun StatsScreen(viewModel: PetViewModel) {
                     .padding(vertical = 12.dp),
                 shape = RoundedCornerShape(24.dp),
                 color = Color.White,
-                shadowElevation = 8.dp
+                shadowElevation = 0.dp
             ) {
                 Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
                     Row(
@@ -275,25 +275,32 @@ fun StatsScreen(viewModel: PetViewModel) {
     var checkinTarget by remember { mutableStateOf<FloatingInputMode?>(null) }
 
     fun LazyListScope.mainStatsContent() {
-        item(key = "water_stat") {
-            ConsumptionStatCard(
-                title = "饮水消耗",
-                unit = "ml",
-                logs = waterLogs.filter { it.type == ConsumptionType.EAT },
-                gradTop = WangCaiTheme.WaterBlue,
-                gradBottom = Color(0xFF8EC7F0),
-                accentTextColor = WangCaiTheme.WaterBlue
+        item(key = "weight_deworm_stat") {
+            WeightDewormOverviewCard(
+                weightLogs = weightLogsState,
+                dewormingLogs = dewormingLogs
             )
         }
 
         item(key = "food_stat") {
             ConsumptionStatCard(
-                title = "吃粮消耗",
+                title = "吃吃",
                 unit = "g",
                 logs = foodLogs.filter { it.type == ConsumptionType.EAT },
                 gradTop = WangCaiTheme.FoodAmber,
                 gradBottom = Color(0xFFF2BA7E),
                 accentTextColor = WangCaiTheme.FoodAmber
+            )
+        }
+
+        item(key = "water_stat") {
+            ConsumptionStatCard(
+                title = "喝喝",
+                unit = "ml",
+                logs = waterLogs.filter { it.type == ConsumptionType.EAT },
+                gradTop = WangCaiTheme.WaterBlue,
+                gradBottom = Color(0xFF8EC7F0),
+                accentTextColor = WangCaiTheme.WaterBlue
             )
         }
 
@@ -316,10 +323,17 @@ fun StatsScreen(viewModel: PetViewModel) {
             )
         }
 
-        item(key = "weight_deworm_stat") {
-            WeightDewormOverviewCard(
-                weightLogs = weightLogsState,
-                dewormingLogs = dewormingLogs
+        item(key = "activity_logs") {
+            ActivityLogSection(activityLogs)
+        }
+
+        item(key = "sync_logs") {
+            SyncLogSection(
+                logs = syncLogs,
+                pendingCount = pendingCount,
+                onClearLogs = { viewModel.clearSyncLogs() },
+                onClearPendingTasks = { viewModel.clearPendingTasks() },
+                onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
             )
         }
 
@@ -360,20 +374,6 @@ fun StatsScreen(viewModel: PetViewModel) {
             }
         }
 
-        item(key = "activity_logs") {
-            ActivityLogSection(activityLogs)
-        }
-
-        item(key = "sync_logs") {
-            SyncLogSection(
-                logs = syncLogs,
-                pendingCount = pendingCount,
-                onClearLogs = { viewModel.clearSyncLogs() },
-                onClearPendingTasks = { viewModel.clearPendingTasks() },
-                onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
-            )
-        }
-
         item { Spacer(modifier = Modifier.height(40.dp)) }
     }
 
@@ -385,19 +385,10 @@ fun StatsScreen(viewModel: PetViewModel) {
                     contentPadding = PaddingValues(14.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
+                    item { WeightDewormOverviewCard(weightLogs = weightLogsState, dewormingLogs = dewormingLogs) }
                     item {
                         ConsumptionStatCard(
-                            title = "饮水消耗",
-                            unit = "ml",
-                            logs = waterLogs.filter { it.type == ConsumptionType.EAT },
-                            gradTop = WangCaiTheme.WaterBlue,
-                            gradBottom = Color(0xFF8EC7F0),
-                            accentTextColor = WangCaiTheme.WaterBlue
-                        )
-                    }
-                    item {
-                        ConsumptionStatCard(
-                            title = "吃粮消耗",
+                            title = "吃吃",
                             unit = "g",
                             logs = foodLogs.filter { it.type == ConsumptionType.EAT },
                             gradTop = WangCaiTheme.FoodAmber,
@@ -405,8 +396,17 @@ fun StatsScreen(viewModel: PetViewModel) {
                             accentTextColor = WangCaiTheme.FoodAmber
                         )
                     }
+                    item {
+                        ConsumptionStatCard(
+                            title = "喝喝",
+                            unit = "ml",
+                            logs = waterLogs.filter { it.type == ConsumptionType.EAT },
+                            gradTop = WangCaiTheme.WaterBlue,
+                            gradBottom = Color(0xFF8EC7F0),
+                            accentTextColor = WangCaiTheme.WaterBlue
+                        )
+                    }
                     item { ToiletStatCard(excretionLogs = excretionLogs) }
-                    item { WeightDewormOverviewCard(weightLogs = weightLogsState, dewormingLogs = dewormingLogs) }
                 }
                 LazyColumn(
                     modifier = Modifier.weight(1f).fillMaxHeight(),
@@ -421,6 +421,16 @@ fun StatsScreen(viewModel: PetViewModel) {
                             snackLogs = snackLogs,
                             onCheckinMed = { med -> checkinTarget = FloatingInputMode.Medication(med) },
                             onCheckinSnack = { snack -> checkinTarget = FloatingInputMode.Snack(snack) }
+                        )
+                    }
+                    item { ActivityLogSection(activityLogs) }
+                    item {
+                        SyncLogSection(
+                            logs = syncLogs,
+                            pendingCount = pendingCount,
+                            onClearLogs = { viewModel.clearSyncLogs() },
+                            onClearPendingTasks = { viewModel.clearPendingTasks() },
+                            onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
                         )
                     }
                     item {
@@ -458,16 +468,6 @@ fun StatsScreen(viewModel: PetViewModel) {
                                 Text("查看本地表", color = Color.White, fontSize = 11.sp)
                             }
                         }
-                    }
-                    item { ActivityLogSection(activityLogs) }
-                    item {
-                        SyncLogSection(
-                            logs = syncLogs,
-                            pendingCount = pendingCount,
-                            onClearLogs = { viewModel.clearSyncLogs() },
-                            onClearPendingTasks = { viewModel.clearPendingTasks() },
-                            onRetryPendingTasks = { viewModel.retryAllPendingTasks() }
-                        )
                     }
                 }
             }

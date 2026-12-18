@@ -1,11 +1,22 @@
 package com.ai.wangcai.ui
 
+import android.content.Context
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -18,6 +29,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,11 +47,17 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.zIndex
+import androidx.core.content.edit
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ai.wangcai.data.*
@@ -59,6 +79,55 @@ private fun fmtStatNum(v: Double): String {
     return if (rounded % 1.0 == 0.0) "${rounded.toInt()}" else "%.1f".format(rounded)
 }
 
+@Composable
+private fun FingerFollowingTooltip(
+    visible: Boolean,
+    activeIndex: Int,
+    itemCount: Int,
+    containerWidth: Dp,
+    text: String,
+    color: Color,
+    offsetY: Dp = (-6).dp
+) {
+    val density = LocalDensity.current
+    var bubbleWidthPx by remember { mutableIntStateOf(0) }
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(180)),
+        modifier = Modifier.zIndex(5f)
+    ) {
+        val safeCount = itemCount.coerceAtLeast(1)
+        val safeIdx = activeIndex.coerceIn(0, safeCount - 1)
+        val colW = containerWidth / safeCount
+        val bubbleW = with(density) { bubbleWidthPx.toDp() }
+        val rawX = colW * (safeIdx + 0.5f) - bubbleW / 2f
+        val clampedX = rawX.coerceIn(0.dp, (containerWidth - bubbleW).coerceAtLeast(0.dp))
+        val animBubbleX by animateDpAsState(
+            targetValue = clampedX,
+            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+            label = "fingerTipX"
+        )
+        Surface(
+            shape = CircleShape,
+            color = color,
+            modifier = Modifier
+                .offset(x = animBubbleX, y = offsetY)
+                .onSizeChanged { bubbleWidthPx = it.width }
+        ) {
+            Text(
+                text = text,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                style = LocalTextStyle.current.tnum(),
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
+            )
+        }
+    }
+}
+
 /**
  * 通用弹簧分段滑块（外轨道 14dp / 滑块 11dp）
  */
@@ -68,21 +137,27 @@ fun SpringSegmentSwitcher(
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    accentColor: Color? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     val trackPadding = 3.dp
     val itemWidth = if (compact) 28.dp else 36.dp
     val itemHeight = if (compact) 22.dp else 26.dp
     val thumbOffset by animateDpAsState(
         targetValue = itemWidth * selectedIndex,
-        animationSpec = WangCaiTheme.studioSpring(),
+        animationSpec = spring(
+            dampingRatio = 0.62f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
         label = "segmentThumbOffset"
     )
+    val trackBg = accentColor?.copy(alpha = 0.11f) ?: WangCaiTheme.SurfaceSubtle
 
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(WangCaiTheme.InnerTrackRadius))
-            .background(WangCaiTheme.SurfaceSubtle)
+            .clip(CircleShape)
+            .background(trackBg)
             .padding(trackPadding)
     ) {
         Box(
@@ -90,28 +165,56 @@ fun SpringSegmentSwitcher(
                 .offset(x = thumbOffset)
                 .width(itemWidth)
                 .height(itemHeight)
-                .clip(RoundedCornerShape(WangCaiTheme.ThumbRadius))
+                .clip(CircleShape)
                 .background(WangCaiTheme.CardWhite)
         )
         Row {
             options.forEachIndexed { idx, label ->
                 val isSelected = idx == selectedIndex
+                val targetTextColor = when {
+                    accentColor != null && isSelected -> accentColor
+                    accentColor != null && !isSelected -> accentColor.copy(alpha = 0.58f)
+                    isSelected -> WangCaiTheme.InkPrimary
+                    else -> WangCaiTheme.InkMuted
+                }
+                val textColor by animateColorAsState(
+                    targetValue = targetTextColor,
+                    animationSpec = tween(durationMillis = 200),
+                    label = "segmentTextColor"
+                )
+                val labelScale by animateFloatAsState(
+                    targetValue = if (isSelected) 1.05f else 0.96f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    ),
+                    label = "segmentTextScale"
+                )
                 Box(
                     modifier = Modifier
                         .width(itemWidth)
                         .height(itemHeight)
-                        .clip(RoundedCornerShape(WangCaiTheme.ThumbRadius))
+                        .clip(CircleShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { onSelect(idx) },
+                        ) {
+                            if (!isSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(idx)
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = label,
                         fontSize = if (compact) 10.sp else 11.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) WangCaiTheme.InkPrimary else WangCaiTheme.InkMuted
+                        color = textColor,
+                        modifier = Modifier.graphicsLayer {
+                            scaleX = labelScale
+                            scaleY = labelScale
+                        }
                     )
                 }
             }
@@ -189,11 +292,18 @@ fun ConsumptionStatCard(
     )
     var activeIndex by remember(period) { mutableStateOf<Int?>(null) }
 
+    LaunchedEffect(activeIndex) {
+        if (activeIndex != null) {
+            kotlinx.coroutines.delay(3000L)
+            activeIndex = null
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
         color = WangCaiTheme.CardWhite,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
     ) {
         Column(modifier = Modifier.padding(WangCaiTheme.OuterCardPadding)) {
@@ -246,101 +356,71 @@ fun ConsumptionStatCard(
                 SpringSegmentSwitcher(
                     options = StatPeriod.entries.map { it.label },
                     selectedIndex = period.ordinal,
-                    onSelect = { period = StatPeriod.entries[it] }
+                    onSelect = { period = StatPeriod.entries[it] },
+                    accentColor = gradTop
                 )
             }
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 悬浮查值气泡
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(22.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                this@Column.AnimatedVisibility(
-                    visible = activeIndex != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    val idx = activeIndex ?: 0
-                    if (idx in values.indices) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = WangCaiTheme.InkPrimary
-                        ) {
-                            Text(
-                                text = "${labels[idx]}：${fmtStatNum(values[idx])}$unit",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                style = LocalTextStyle.current.tnum(),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 柱状图上方统一高度数值行
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                values.forEachIndexed { idx, v ->
-                    val isCurrent = activeIndex == idx
-                    Text(
-                        text = fmtStatNum(v),
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        fontSize = if (values.size > 8) 8.sp else 9.5.sp,
-                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (isCurrent) accentTextColor else WangCaiTheme.InkMuted,
-                        style = LocalTextStyle.current.tnum(),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(4.dp))
-
-            // 圆角渐变柱状图 + 均值参考虚线 + 跟手滑动高亮
+            // 柱状图 + 均值参考虚线 + 跟手胶囊查值
             val maxVal = remember(values) { (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) }
             val avgRatio = (avgValue / maxVal).toFloat().coerceIn(0f, 1f)
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(126.dp)
-                    .pointerInput(values, period) {
-                        detectTapGestures { offset ->
-                            if (values.isNotEmpty()) {
-                                val idx = ((offset.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
-                                activeIndex = if (activeIndex == idx) null else idx
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val containerWidth = maxWidth
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 柱状图上方统一高度数值行
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        values.forEachIndexed { idx, v ->
+                            val isCurrent = activeIndex == idx
+                            Text(
+                                text = fmtStatNum(v),
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                fontSize = if (values.size > 8) 8.sp else 9.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isCurrent) accentTextColor else WangCaiTheme.InkMuted,
+                                style = LocalTextStyle.current.tnum(),
+                                maxLines = 1
+                            )
                         }
                     }
-                    .pointerInput(values, period) {
-                        detectHorizontalDragGestures(
-                            onDragEnd = { activeIndex = null },
-                            onDragCancel = { activeIndex = null },
-                            onHorizontalDrag = { change, _ ->
-                                change.consume()
-                                if (values.isNotEmpty()) {
-                                    val idx = ((change.position.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
-                                    if (activeIndex != idx) {
-                                        activeIndex = idx
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(126.dp)
+                            .pointerInput(values, period) {
+                                detectTapGestures { offset ->
+                                    if (values.isNotEmpty()) {
+                                        val idx = ((offset.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
+                                        activeIndex = if (activeIndex == idx) null else idx
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
                             }
-                        )
-                    }
-            ) {
+                            .pointerInput(values, period) {
+                                detectHorizontalDragGestures(
+                                    onDragCancel = { activeIndex = null },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        if (values.isNotEmpty()) {
+                                            val idx = ((change.position.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
+                                            if (activeIndex != idx) {
+                                                activeIndex = idx
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                    ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val count = values.size.coerceAtLeast(1)
                     val colW = size.width / count
@@ -413,6 +493,19 @@ fun ConsumptionStatCard(
                     }
                 }
             }
+            }
+
+            val tipIdx = (activeIndex ?: 0).coerceIn(0, (values.size - 1).coerceAtLeast(0))
+            FingerFollowingTooltip(
+                visible = activeIndex != null && tipIdx in values.indices,
+                activeIndex = tipIdx,
+                itemCount = values.size,
+                containerWidth = containerWidth,
+                text = if (tipIdx in values.indices) "${labels[tipIdx]} · ${fmtStatNum(values[tipIdx])}$unit" else "",
+                color = gradTop,
+                offsetY = (-12).dp
+            )
+            }
         }
     }
 }
@@ -483,11 +576,18 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
 
     var activeIndex by remember(period) { mutableStateOf<Int?>(null) }
 
+    LaunchedEffect(activeIndex) {
+        if (activeIndex != null) {
+            kotlinx.coroutines.delay(3000L)
+            activeIndex = null
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
         color = WangCaiTheme.CardWhite,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
     ) {
         Column(modifier = Modifier.padding(WangCaiTheme.OuterCardPadding)) {
@@ -498,7 +598,7 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
             ) {
                 Column {
                     Text(
-                        text = "排便与排尿",
+                        text = "拉撒",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = WangCaiTheme.InkPrimary
@@ -508,7 +608,7 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(WangCaiTheme.PoopBrown))
                             Text(
-                                text = "拉屎 ${poopVals.sum()}次",
+                                text = "拉${poopVals.sum()}次",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WangCaiTheme.PoopBrown,
@@ -518,7 +618,7 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(WangCaiTheme.PeeBlue))
                             Text(
-                                text = "撒尿 ${peeVals.sum()}次",
+                                text = "撒${peeVals.sum()}次",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = WangCaiTheme.PeeBlue,
@@ -531,61 +631,48 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                 SpringSegmentSwitcher(
                     options = StatPeriod.entries.map { it.label },
                     selectedIndex = period.ordinal,
-                    onSelect = { period = StatPeriod.entries[it] }
+                    onSelect = { period = StatPeriod.entries[it] },
+                    accentColor = WangCaiTheme.SagePrimary
                 )
             }
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // 查值气泡
-            Box(
-                modifier = Modifier.fillMaxWidth().height(22.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                this@Column.AnimatedVisibility(
-                    visible = activeIndex != null,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    val idx = activeIndex ?: 0
-                    if (idx in labels.indices) {
-                        Surface(shape = RoundedCornerShape(8.dp), color = WangCaiTheme.InkPrimary) {
-                            Text(
-                                text = "${labels[idx]} · 拉屎 ${poopVals[idx]}次 · 撒尿 ${peeVals[idx]}次",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
-                                style = LocalTextStyle.current.tnum(),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
-                        }
-                    }
-                }
-            }
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val containerWidth = maxWidth
 
-            Spacer(modifier = Modifier.height(4.dp))
-
-            if (period == StatPeriod.WEEK) {
-                // 周视图：1:1 正方形无数字积木柱状图（0次画浅灰小圆点）
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .pointerInput(poopVals, peeVals) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = { activeIndex = null },
-                                onDragCancel = { activeIndex = null },
-                                onHorizontalDrag = { change, _ ->
-                                    change.consume()
-                                    val idx = ((change.position.x / size.width) * labels.size).toInt().coerceIn(0, labels.lastIndex)
-                                    if (activeIndex != idx) {
-                                        activeIndex = idx
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                AnimatedContent(
+                    targetState = period,
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        (fadeIn(tween(220)) + slideInHorizontally(animationSpec = WangCaiTheme.studioSpring()) { it / 6 * dir })
+                            .togetherWith(fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -it / 6 * dir })
+                            .using(SizeTransform(clip = false))
+                    },
+                    label = "toiletPeriodContent"
+                ) { targetPeriod ->
+                if (targetPeriod == StatPeriod.WEEK) {
+                    val maxDayCount = maxOf(poopVals.maxOrNull() ?: 0, peeVals.maxOrNull() ?: 0, 2).coerceAtMost(6)
+                    val brickAreaHeight = ((maxDayCount * 13 + 8) * 2).dp
+                    // 周视图：1:1 正方形无数字积木柱状图（预留充足高度，支持跟手滑动查值）
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .pointerInput(poopVals, peeVals) {
+                                detectHorizontalDragGestures(
+                                    onDragCancel = { activeIndex = null },
+                                    onHorizontalDrag = { change, _ ->
+                                        change.consume()
+                                        val idx = ((change.position.x / size.width) * labels.size).toInt().coerceIn(0, labels.lastIndex)
+                                        if (activeIndex != idx) {
+                                            activeIndex = idx
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
                                     }
-                                }
-                            )
-                        },
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                                )
+                            },
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                     labels.forEachIndexed { idx, lbl ->
                         val p = poopVals[idx]
                         val u = peeVals[idx]
@@ -608,8 +695,8 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(92.dp)
-                                    .padding(bottom = 6.dp),
+                                    .height(brickAreaHeight)
+                                    .padding(bottom = 4.dp),
                                 contentAlignment = Alignment.BottomCenter
                             ) {
                                 Row(
@@ -678,35 +765,36 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                     }
                 }
             } else {
-                // 月视图 & 年视图：分组圆角渐变柱状图
+                // 月视图 & 年视图：分组圆角渐变柱状图（使用 Column 纵向排布，避免数值行与柱状图重叠）
                 val maxPair = remember(poopVals, peeVals) {
                     maxOf(poopVals.maxOrNull() ?: 1, peeVals.maxOrNull() ?: 1, 1)
                 }
 
-                // 柱状图上方统一高度数值行（便便/尿尿）
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    labels.indices.forEach { idx ->
-                        val isCurrent = activeIndex == idx
-                        Text(
-                            text = "${poopVals[idx]}/${peeVals[idx]}",
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            fontSize = if (labels.size > 8) 7.5.sp else 9.5.sp,
-                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
-                            color = if (isCurrent) WangCaiTheme.InkPrimary else WangCaiTheme.InkMuted,
-                            style = LocalTextStyle.current.tnum(),
-                            maxLines = 1
-                        )
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // 柱状图上方统一高度数值行（便便/尿尿）
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        labels.indices.forEach { idx ->
+                            val isCurrent = activeIndex == idx
+                            Text(
+                                text = "${poopVals[idx]}/${peeVals[idx]}",
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Center,
+                                fontSize = if (labels.size > 8) 7.5.sp else 9.5.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                color = if (isCurrent) WangCaiTheme.InkPrimary else WangCaiTheme.InkMuted,
+                                style = LocalTextStyle.current.tnum(),
+                                maxLines = 1
+                            )
+                        }
                     }
-                }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(124.dp)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(104.dp)
                         .pointerInput(poopVals, peeVals, period) {
                             detectTapGestures { offset ->
                                 val idx = ((offset.x / size.width) * labels.size).toInt().coerceIn(0, labels.lastIndex)
@@ -716,7 +804,6 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                         }
                         .pointerInput(poopVals, peeVals, period) {
                             detectHorizontalDragGestures(
-                                onDragEnd = { activeIndex = null },
                                 onDragCancel = { activeIndex = null },
                                 onHorizontalDrag = { change, _ ->
                                     change.consume()
@@ -804,6 +891,20 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
                         }
                     }
                 }
+                }
+            }
+            }
+
+            val tipIdx = (activeIndex ?: 0).coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+            FingerFollowingTooltip(
+                visible = activeIndex != null && tipIdx in labels.indices,
+                activeIndex = tipIdx,
+                itemCount = labels.size,
+                containerWidth = containerWidth,
+                text = if (tipIdx in labels.indices) "${labels[tipIdx]} · 拉${poopVals[tipIdx]}次 撒${peeVals[tipIdx]}次" else "",
+                color = WangCaiTheme.SagePrimary,
+                offsetY = (-10).dp
+            )
             }
         }
     }
@@ -815,6 +916,14 @@ fun ToiletStatCard(excretionLogs: List<ExcretionLog>) {
  * - 天视图（近 14 天）：1:1 无数字积木柱，点击某天弹轻提示看真实用量
  * - 月/年视图：原色圆角渐变柱状图
  */
+private data class CycleFilterOption(
+    val key: String,
+    val name: String,
+    val color: Color,
+    val daysSince: Int?
+)
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MedSnackCycleCard(
     medications: List<Medication>,
@@ -824,13 +933,54 @@ fun MedSnackCycleCard(
     onCheckinMed: (Medication) -> Unit,
     onCheckinSnack: (Snack) -> Unit
 ) {
-    var toastHint by remember { mutableStateOf<String?>(null) }
+    var showFilterPanel by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val prefs = remember(context) { context.getSharedPreferences("stats_prefs", Context.MODE_PRIVATE) }
+    var hiddenIds by remember {
+        mutableStateOf(prefs.getStringSet("hidden_cycle_ids", emptySet())?.toSet() ?: emptySet())
+    }
+
+    fun updateHiddenIds(next: Set<String>) {
+        hiddenIds = next
+        prefs.edit { putStringSet("hidden_cycle_ids", next) }
+    }
+
+    val now = remember { System.currentTimeMillis() }
+    val filterOptions = remember(medications, medicationLogs, snacks, snackLogs, now) {
+        val medOpts = medications.map { med ->
+            val logs = medicationLogs.filter {
+                it.medicationId == med.id || (it.medicationName == med.name && it.medicationName.isNotBlank())
+            }
+            val latestTs = logs.maxOfOrNull { it.timestamp }
+            val days = latestTs?.let { TimeUnit.MILLISECONDS.toDays((now - it).coerceAtLeast(0L)).toInt() }
+            CycleFilterOption("med_${med.id}", med.name, resolveMedicationColor(med.name), days)
+        }
+        val snackOpts = snacks.map { snack ->
+            val logs = snackLogs.filter {
+                it.snackId == snack.id || (it.snackName == snack.name && it.snackName.isNotBlank())
+            }
+            val latestTs = logs.maxOfOrNull { it.timestamp }
+            val days = latestTs?.let { TimeUnit.MILLISECONDS.toDays((now - it).coerceAtLeast(0L)).toInt() }
+            CycleFilterOption("snack_${snack.id}", snack.name, WangCaiTheme.SnackApricot, days)
+        }
+        medOpts + snackOpts
+    }
+
+    val visibleMeds = remember(medications, hiddenIds) {
+        medications.filter { "med_${it.id}" !in hiddenIds }
+    }
+    val visibleSnacks = remember(snacks, hiddenIds) {
+        snacks.filter { "snack_${it.id}" !in hiddenIds }
+    }
+    val totalCount = filterOptions.size
+    val visibleCount = filterOptions.count { it.key !in hiddenIds }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
         color = WangCaiTheme.CardWhite,
-        shadowElevation = 2.dp,
+        shadowElevation = 0.dp,
         border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
     ) {
         Column(modifier = Modifier.padding(WangCaiTheme.OuterCardPadding)) {
@@ -840,20 +990,178 @@ fun MedSnackCycleCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "用药与零食周期",
+                    text = if (medications.isEmpty()) "零食" else "用药与零食",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = WangCaiTheme.InkPrimary
                 )
-                AnimatedVisibility(visible = toastHint != null, enter = fadeIn(), exit = fadeOut()) {
-                    Surface(shape = RoundedCornerShape(8.dp), color = WangCaiTheme.InkPrimary) {
-                        Text(
-                            text = toastHint ?: "",
-                            fontSize = 10.sp,
-                            color = Color.White,
-                            style = LocalTextStyle.current.tnum(),
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                if (totalCount > 0) {
+                    val filterBg = if (showFilterPanel) WangCaiTheme.SagePrimary else WangCaiTheme.SageSoft
+                    val filterInk = if (showFilterPanel) Color.White else WangCaiTheme.SageDark
+                    Surface(
+                        shape = CircleShape,
+                        color = filterBg,
+                        modifier = Modifier
+                            .height(26.dp)
+                            .clip(CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                showFilterPanel = !showFilterPanel
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Tune,
+                                contentDescription = "显示筛选",
+                                tint = filterInk,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = if (visibleCount == totalCount) "显示项" else "$visibleCount/$totalCount",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = filterInk,
+                                style = LocalTextStyle.current.tnum()
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 展开复选面板：支持单独勾选展示某一项，隐藏长期未更新的旧项目
+            AnimatedVisibility(
+                visible = showFilterPanel && totalCount > 0,
+                enter = fadeIn(tween(180)) + expandVertically(animationSpec = WangCaiTheme.studioSpring()),
+                exit = fadeOut(tween(140)) + shrinkVertically(animationSpec = WangCaiTheme.studioSpring())
+            ) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = WangCaiTheme.BgApp,
+                    border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "勾选显示项目",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = WangCaiTheme.InkSecondary
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = WangCaiTheme.CardWhite,
+                                    border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            val staleKeys = filterOptions
+                                                .filter { it.daysSince == null || it.daysSince > 30 }
+                                                .map { it.key }
+                                                .toSet()
+                                            updateHiddenIds(staleKeys)
+                                        }
+                                ) {
+                                    Text(
+                                        text = "仅近30天",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WangCaiTheme.SageDark,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = WangCaiTheme.CardWhite,
+                                    border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable { updateHiddenIds(emptySet()) }
+                                ) {
+                                    Text(
+                                        text = "全选",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = WangCaiTheme.SageDark,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            filterOptions.forEach { opt ->
+                                val isChecked = opt.key !in hiddenIds
+                                val chipBg = if (isChecked) opt.color.copy(alpha = 0.13f) else WangCaiTheme.CardWhite
+                                val chipBorder = if (isChecked) opt.color.copy(alpha = 0.32f) else WangCaiTheme.HairlineBorder
+                                val chipText = if (isChecked) opt.color else WangCaiTheme.InkMuted
+
+                                Surface(
+                                    shape = CircleShape,
+                                    color = chipBg,
+                                    border = BorderStroke(1.dp, chipBorder),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            val next = if (isChecked) hiddenIds + opt.key else hiddenIds - opt.key
+                                            updateHiddenIds(next)
+                                        }
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(6.dp)
+                                                .clip(CircleShape)
+                                                .background(if (isChecked) opt.color else WangCaiTheme.InkMuted.copy(alpha = 0.4f))
+                                        )
+                                        Text(
+                                            text = opt.name,
+                                            fontSize = 11.sp,
+                                            fontWeight = if (isChecked) FontWeight.Bold else FontWeight.Medium,
+                                            color = chipText
+                                        )
+                                        if (opt.daysSince != null && opt.daysSince >= 30) {
+                                            Text(
+                                                text = "${opt.daysSince}天前",
+                                                fontSize = 9.5.sp,
+                                                color = WangCaiTheme.InkMuted,
+                                                style = LocalTextStyle.current.tnum()
+                                            )
+                                        }
+                                        if (isChecked) {
+                                            Icon(
+                                                imageVector = Icons.Default.Check,
+                                                contentDescription = "已选中",
+                                                tint = opt.color,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -865,10 +1173,18 @@ fun MedSnackCycleCard(
                     fontSize = 12.sp,
                     color = WangCaiTheme.InkMuted
                 )
+            } else if (visibleMeds.isEmpty() && visibleSnacks.isEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = "已隐藏全部项目，点击右上角「$visibleCount/$totalCount」勾选需要展示的药品或零食",
+                    fontSize = 11.5.sp,
+                    color = WangCaiTheme.InkMuted,
+                    modifier = Modifier.padding(vertical = 8.dp)
+                )
             } else {
                 Spacer(modifier = Modifier.height(12.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    medications.forEachIndexed { idx, med ->
+                    visibleMeds.forEachIndexed { idx, med ->
                         if (idx > 0) HorizontalDivider(color = WangCaiTheme.SurfaceSubtle)
                         val logs = remember(medicationLogs, med) {
                             medicationLogs.filter {
@@ -884,13 +1200,12 @@ fun MedSnackCycleCard(
                             lightColor = medColor.copy(alpha = 0.55f),
                             brickIconRes = null,
                             timestampsAndAmounts = logs.map { it.timestamp to it.dosage.toDouble() },
-                            onCheckin = { onCheckinMed(med) },
-                            onDayTip = { tip -> toastHint = tip }
+                            onCheckin = { onCheckinMed(med) }
                         )
                     }
 
-                    snacks.forEachIndexed { idx, snack ->
-                        if (medications.isNotEmpty() || idx > 0) HorizontalDivider(color = WangCaiTheme.SurfaceSubtle)
+                    visibleSnacks.forEachIndexed { idx, snack ->
+                        if (visibleMeds.isNotEmpty() || idx > 0) HorizontalDivider(color = WangCaiTheme.SurfaceSubtle)
                         val logs = remember(snackLogs, snack) {
                             snackLogs.filter {
                                 it.snackId == snack.id || (it.snackName == snack.name && it.snackName.isNotBlank())
@@ -904,8 +1219,7 @@ fun MedSnackCycleCard(
                             lightColor = Color(0xFFF0C78E),
                             brickIconRes = resolveSnackBrickIconRes(snack.name),
                             timestampsAndAmounts = logs.map { it.timestamp to it.amount.toDouble() },
-                            onCheckin = { onCheckinSnack(snack) },
-                            onDayTip = { tip -> toastHint = tip }
+                            onCheckin = { onCheckinSnack(snack) }
                         )
                     }
                 }
@@ -923,11 +1237,19 @@ private fun CycleItemRow(
     lightColor: Color,
     brickIconRes: Int? = null,
     timestampsAndAmounts: List<Pair<Long, Double>>,
-    onCheckin: () -> Unit,
-    onDayTip: (String) -> Unit
+    onCheckin: () -> Unit
 ) {
     var period by remember { mutableStateOf(CyclePeriod.DAY) }
+    val haptic = LocalHapticFeedback.current
     val now = remember { System.currentTimeMillis() }
+
+    var activeIdx by remember(period) { mutableStateOf<Int?>(null) }
+    LaunchedEffect(activeIdx) {
+        if (activeIdx != null) {
+            kotlinx.coroutines.delay(3000L)
+            activeIdx = null
+        }
+    }
 
     val latestTs = remember(timestampsAndAmounts) { timestampsAndAmounts.maxOfOrNull { it.first } }
     val daysSince = remember(latestTs, now) {
@@ -1027,12 +1349,15 @@ private fun CycleItemRow(
                     options = CyclePeriod.entries.map { it.label },
                     selectedIndex = period.ordinal,
                     onSelect = { period = CyclePeriod.entries[it] },
-                    compact = true
+                    compact = true,
+                    accentColor = baseColor
                 )
 
-                val badgeBg = if (isOverdue) WangCaiTheme.OverdueAmberBg else WangCaiTheme.SageSoft
-                val badgeText = if (isOverdue) WangCaiTheme.OverdueAmberText else WangCaiTheme.SageDark
-                val badgeBorder = if (isOverdue) BorderStroke(1.dp, WangCaiTheme.OverdueAmberBorder) else null
+                val badgeBg = baseColor.copy(alpha = 0.12f)
+                val badgeBorder = BorderStroke(
+                    width = 1.dp,
+                    color = if (isOverdue) WangCaiTheme.OverdueAmberBorder else baseColor.copy(alpha = 0.24f)
+                )
                 val checkinLabel = when (daysSince) {
                     null -> "暂无 · 打卡"
                     0 -> "今日 · +打卡"
@@ -1040,163 +1365,240 @@ private fun CycleItemRow(
                 }
 
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = CircleShape,
                     color = badgeBg,
                     border = badgeBorder,
-                    modifier = Modifier.clickable { onCheckin() }
+                    modifier = Modifier
+                        .height(28.dp)
+                        .clip(CircleShape)
+                        .clickable { onCheckin() }
                 ) {
-                    Text(
-                        text = checkinLabel,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeText,
-                        style = LocalTextStyle.current.tnum(),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isOverdue) {
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(WangCaiTheme.OverdueAmberText)
+                            )
+                        }
+                        Text(
+                            text = checkinLabel,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = baseColor,
+                            style = LocalTextStyle.current.tnum()
+                        )
+                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        if (period == CyclePeriod.DAY) {
-            // 14 天 1:1 无数字积木柱（点击某天看真实用量）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                values.forEachIndexed { idx, v ->
-                    val blocks = if (v <= 0.0) 0 else kotlin.math.ceil(v).toInt().coerceIn(1, 4)
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                val tip = if (v > 0.0) "$name · ${rawDates[idx]}：${fmtStatNum(v)}$unit"
-                                else "$name · ${rawDates[idx]}：未记录"
-                                onDayTip(tip)
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Box(
-                            modifier = Modifier.height(48.dp),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            if (blocks == 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(bottom = 3.dp)
-                                        .size(4.5.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(0xFFDCE3DF))
-                                )
-                            } else {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    repeat(blocks) {
-                                        if (brickIconRes != null) {
-                                            Image(
-                                                painter = painterResource(brickIconRes),
-                                                contentDescription = name,
-                                                modifier = Modifier.size(13.dp),
-                                                contentScale = ContentScale.Fit
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(10.dp)
-                                                    .clip(RoundedCornerShape(2.5.dp))
-                                                    .background(baseColor)
-                                            )
-                                        }
-                                    }
+        AnimatedContent(
+            targetState = period,
+            transitionSpec = {
+                val dir = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                (fadeIn(tween(220)) + slideInHorizontally(
+                    animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMediumLow)
+                ) { it / 5 * dir })
+                    .togetherWith(fadeOut(tween(150)) + slideOutHorizontally(tween(150)) { -it / 5 * dir })
+                    .using(SizeTransform(clip = false))
+            },
+            label = "cyclePeriodContent"
+        ) { targetPeriod ->
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val containerWidth = maxWidth
+
+            val chartInteractModifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(values, targetPeriod) {
+                    detectTapGestures { offset ->
+                        if (values.isNotEmpty()) {
+                            val idx = ((offset.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
+                            activeIdx = if (activeIdx == idx) null else idx
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        }
+                    }
+                }
+                .pointerInput(values, targetPeriod) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            if (values.isNotEmpty()) {
+                                val idx = ((change.position.x / size.width) * values.size).toInt().coerceIn(0, values.lastIndex)
+                                if (activeIdx != idx) {
+                                    activeIdx = idx
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = labels[idx],
-                            fontSize = 8.5.sp,
-                            color = WangCaiTheme.InkMuted,
-                            style = LocalTextStyle.current.tnum(),
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-        } else {
-            // 月/年 原色圆角渐变柱状图
-            val maxVal = remember(values) { (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) }
-            Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    values.forEach { v ->
-                        Text(
-                            text = fmtStatNum(v),
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            fontSize = if (values.size > 8) 8.sp else 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = WangCaiTheme.InkMuted,
-                            style = LocalTextStyle.current.tnum(),
-                            maxLines = 1
-                        )
-                    }
-                }
-                Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val count = values.size.coerceAtLeast(1)
-                    val colW = size.width / count
-                    val chartBottom = size.height - 18.dp.toPx()
-                    val chartH = chartBottom - 4.dp.toPx()
-                    val barW = if (count <= 4) 22.dp.toPx() else 10.dp.toPx()
-
-                    drawLine(
-                        color = Color(0xFFECEFED),
-                        start = Offset(0f, chartBottom),
-                        end = Offset(size.width, chartBottom),
-                        strokeWidth = 1.dp.toPx()
                     )
+                }
 
-                    values.forEachIndexed { idx, v ->
-                        val ratio = (v / maxVal).toFloat().coerceIn(0f, 1f)
-                        val barH = if (v > 0.0) (chartH * ratio).coerceAtLeast(5.dp.toPx()) else 2.5.dp.toPx()
-                        val left = idx * colW + (colW - barW) / 2f
-                        val top = chartBottom - barH
-                        drawRoundRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(baseColor, lightColor),
-                                startY = top,
-                                endY = chartBottom
-                            ),
-                            topLeft = Offset(left, top),
-                            size = Size(barW, barH),
-                            cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
-                        )
+            Box(modifier = Modifier.fillMaxWidth()) {
+                if (targetPeriod == CyclePeriod.DAY) {
+                    // 14 天 1:1 无数字积木柱（支持点按与横向滑动跟手查值）
+                    Row(
+                        modifier = chartInteractModifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        values.forEachIndexed { idx, v ->
+                            val blocks = if (v <= 0.0) 0 else kotlin.math.ceil(v).toInt().coerceIn(1, 4)
+                            val colAlpha = if (activeIdx == null || activeIdx == idx) 1f else 0.38f
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .graphicsLayer { alpha = colAlpha },
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    modifier = Modifier.height(48.dp),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    if (blocks == 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(bottom = 3.dp)
+                                                .size(4.5.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFDCE3DF))
+                                        )
+                                    } else {
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally
+                                        ) {
+                                            repeat(blocks) {
+                                                if (brickIconRes != null) {
+                                                    Image(
+                                                        painter = painterResource(brickIconRes),
+                                                        contentDescription = name,
+                                                        modifier = Modifier.size(13.dp),
+                                                        contentScale = ContentScale.Fit
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(10.dp)
+                                                            .clip(RoundedCornerShape(2.5.dp))
+                                                            .background(baseColor)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = labels[idx],
+                                    fontSize = 8.5.sp,
+                                    fontWeight = if (activeIdx == idx) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (activeIdx == idx) baseColor else WangCaiTheme.InkMuted,
+                                    style = LocalTextStyle.current.tnum(),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    // 月/年 原色圆角渐变柱状图（支持点按与横向滑动跟手查值）
+                    val maxVal = remember(values) { (values.maxOrNull() ?: 1.0).coerceAtLeast(1.0) }
+                    Column(modifier = chartInteractModifier) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            values.forEachIndexed { idx, v ->
+                                val isCurrent = activeIdx == idx
+                                Text(
+                                    text = fmtStatNum(v),
+                                    modifier = Modifier.weight(1f),
+                                    textAlign = TextAlign.Center,
+                                    fontSize = if (values.size > 8) 8.sp else 9.5.sp,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
+                                    color = if (isCurrent) baseColor else WangCaiTheme.InkMuted,
+                                    style = LocalTextStyle.current.tnum(),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        Box(modifier = Modifier.fillMaxWidth().height(76.dp)) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val count = values.size.coerceAtLeast(1)
+                                val colW = size.width / count
+                                val chartBottom = size.height - 18.dp.toPx()
+                                val chartH = chartBottom - 4.dp.toPx()
+                                val barW = if (count <= 4) 22.dp.toPx() else 10.dp.toPx()
+
+                                drawLine(
+                                    color = Color(0xFFECEFED),
+                                    start = Offset(0f, chartBottom),
+                                    end = Offset(size.width, chartBottom),
+                                    strokeWidth = 1.dp.toPx()
+                                )
+
+                                values.forEachIndexed { idx, v ->
+                                    val isAnyActive = activeIdx != null
+                                    val isCurrent = activeIdx == idx
+                                    val alphaMul = if (!isAnyActive || isCurrent) 1f else 0.35f
+                                    val ratio = (v / maxVal).toFloat().coerceIn(0f, 1f)
+                                    val barH = if (v > 0.0) (chartH * ratio).coerceAtLeast(5.dp.toPx()) else 2.5.dp.toPx()
+                                    val left = idx * colW + (colW - barW) / 2f
+                                    val top = chartBottom - barH
+                                    drawRoundRect(
+                                        brush = Brush.verticalGradient(
+                                            colors = listOf(baseColor.copy(alpha = alphaMul), lightColor.copy(alpha = alphaMul)),
+                                            startY = top,
+                                            endY = chartBottom
+                                        ),
+                                        topLeft = Offset(left, top),
+                                        size = Size(barW, barH),
+                                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                                    )
+                                }
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                                labels.forEachIndexed { idx, lbl ->
+                                    val isCurrent = activeIdx == idx
+                                    Text(
+                                        text = lbl,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                        fontSize = 8.5.sp,
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (isCurrent) baseColor else WangCaiTheme.InkMuted,
+                                        style = LocalTextStyle.current.tnum(),
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
-                    labels.forEach { lbl ->
-                        Text(
-                            text = lbl,
-                            modifier = Modifier.weight(1f),
-                            textAlign = TextAlign.Center,
-                            fontSize = 8.5.sp,
-                            color = WangCaiTheme.InkMuted,
-                            style = LocalTextStyle.current.tnum(),
-                            maxLines = 1
-                        )
-                    }
-                }
+                // 跟随手指点击/滑动柱子的彩色悬浮胶囊（仅显示日期 · 数值，3秒自动消失）
+                val tipIdx = (activeIdx ?: 0).coerceIn(0, (values.size - 1).coerceAtLeast(0))
+                val v = values.getOrElse(tipIdx) { 0.0 }
+                val dateTxt = rawDates.getOrElse(tipIdx) { labels.getOrElse(tipIdx) { "" } }
+                val tipText = if (v > 0.0) "$dateTxt · ${fmtStatNum(v)}$unit" else "$dateTxt · 未记录"
+                FingerFollowingTooltip(
+                    visible = activeIdx != null && tipIdx in values.indices,
+                    activeIndex = tipIdx,
+                    itemCount = values.size,
+                    containerWidth = containerWidth,
+                    text = tipText,
+                    color = baseColor,
+                    offsetY = (-6).dp
+                )
             }
-            }
+        }
         }
     }
 }
@@ -1241,7 +1643,7 @@ fun WeightDewormOverviewCard(
                 .fillMaxHeight(),
             shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
             color = WangCaiTheme.CardWhite,
-            shadowElevation = 2.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
         ) {
             Column(
@@ -1297,7 +1699,7 @@ fun WeightDewormOverviewCard(
                 .fillMaxHeight(),
             shape = RoundedCornerShape(WangCaiTheme.OuterCardRadius),
             color = WangCaiTheme.CardWhite,
-            shadowElevation = 2.dp,
+            shadowElevation = 0.dp,
             border = BorderStroke(1.dp, WangCaiTheme.HairlineBorder)
         ) {
             Column(
